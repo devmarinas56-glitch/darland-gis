@@ -454,7 +454,7 @@
                 <button onclick="undoCurrentDraw()" style="width:100%;padding:6px 10px;background:rgba(255,255,255,0.12);border:1px solid rgba(255,255,255,0.2);border-radius:6px;color:white;cursor:pointer;font-size:12px;font-weight:600;text-align:left;display:flex;align-items:center;gap:7px">
                     <i class="fas fa-undo" style="font-size:11px"></i> Undo Last Point
                 </button>
-                <button onclick="cancelCurrentDraw()" style="width:100%;padding:6px 10px;background:#e53935;border:none;border-radius:6px;color:white;cursor:pointer;font-size:12px;font-weight:700;text-align:left;display:flex;align-items:center;gap:7px">
+                <button onclick="cancelLDCDraw()" style="width:100%;padding:6px 10px;background:#e53935;border:none;border-radius:6px;color:white;cursor:pointer;font-size:12px;font-weight:700;text-align:left;display:flex;align-items:center;gap:7px">
                     <i class="fas fa-times" style="font-size:11px"></i> Cancel Drawing
                 </button>
             </div>
@@ -1275,7 +1275,7 @@ function toggleDrawing() {
     if (drawingActive) {
         // Finish current polygon if has enough points
         if (currentPoints.length >= 3) finishCurrentPolygon();
-        else cancelCurrentDraw();
+        else cancelLDCDraw();
         return;
     }
 
@@ -1321,7 +1321,7 @@ function startDrawing() {
 // Timer for debouncing draw clicks vs. double-click
 let drawClickTimer = null;
 
-function cancelCurrentDraw() {
+function cancelLDCDraw() {
     drawingActive = false;
     currentPoints = [];
     previewLayerGroup.clearLayers();
@@ -1363,7 +1363,7 @@ map.on('dblclick', function(e) {
     clearTimeout(drawClickTimer);
     drawClickTimer = null;
     if (currentPoints.length >= 3) finishCurrentPolygon();
-    else { showAlert('error', 'Need at least 3 points to form a lot.'); cancelCurrentDraw(); }
+    else { showAlert('error', 'Need at least 3 points to form a lot.'); cancelLDCDraw(); }
     L.DomEvent.stop(e);
 });
 
@@ -1602,7 +1602,7 @@ async function saveLSNDraw() {
 }
 
 function resetDrawMode() {
-    cancelCurrentDraw();
+    cancelLDCDraw();
     drawnPolygons.forEach(p => { drawnLayerGroup.removeLayer(p.layer); drawnLayerGroup.removeLayer(p.labelMarker); });
     drawnPolygons = [];
     renderDrawnLotsList();
@@ -1829,7 +1829,6 @@ function renderSurveyOnMap(survey) {
 }
 
 // ── Lot popup — opens full detail panel in sidebar ────────────
-function openLotPopup(lot, layer) {
 function openLotPopup(lot, layer) {
     // Find the survey this lot belongs to
     const survey = allSurveys.find(s => (s.lots||[]).some(l => l.id === lot.id));
@@ -3170,7 +3169,7 @@ async function uploadSurveyAttachments(files) {
 }
 
 // ── Lot-level attachments ─────────────────────────────────────
-let currentLotId = null;
+// currentLotId declared above in lot detail section
 
 async function loadLotAttachments(lotId) {
     currentLotId = lotId;
