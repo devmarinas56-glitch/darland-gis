@@ -1349,8 +1349,8 @@ function undoLastPoint() {
 
 // Map click — add point
 map.on('click', function(e) {
+    if (divideActive) return;
     if (!drawingActive || currentMode !== 'draw') return;
-    // Debounce: cancel if a dblclick arrives within 220ms
     clearTimeout(drawClickTimer);
     drawClickTimer = setTimeout(() => {
         currentPoints.push(e.latlng);
@@ -1360,6 +1360,7 @@ map.on('click', function(e) {
 
 // Map dblclick — finish polygon
 map.on('dblclick', function(e) {
+    if (divideActive) return;
     if (!drawingActive || currentMode !== 'draw') return;
     // Cancel the pending single-click
     clearTimeout(drawClickTimer);
@@ -1649,6 +1650,7 @@ function togglePick() {
 }
 
 map.on('click', function(e) {
+    if (divideActive) return;
     if (!pickingMode || currentMode !== 'grid' || drawingActive) return;
     const {lat, lng} = e.latlng;
     document.getElementById('centerLat').value = lat.toFixed(7);
@@ -2089,6 +2091,7 @@ function closeLotDetail(lotId) {
         });
     }
     // Clean up divide layers
+    setDivideMode(false);
     if (divideEditLayerA) { map.removeLayer(divideEditLayerA); divideEditLayerA = null; }
     if (divideEditLayerB) { map.removeLayer(divideEditLayerB); divideEditLayerB = null; }
     if (divideBoundaryLayer) { map.removeLayer(divideBoundaryLayer); divideBoundaryLayer = null; }
@@ -2184,11 +2187,23 @@ function showLotAttachPanel(lotId) {
 
 // ── Divide Plot — fully draggable vertices ────────────────────
 let divideOriginalLatlngs = [];  // the original lot boundary (for clamping)
-let divideVertexMarkersA  = [];  // draggable markers for Part A vertices
-let divideVertexMarkersB  = [];  // draggable markers for Part B vertices
+let divideVertexMarkersA  = [];  // draggable markers for Part A vertices (user-defined)
 let divideVertexMidptsA   = [];  // midpoint insert markers for Part A
-let divideVertexMidptsB   = [];  // midpoint insert markers for Part B
+let divideVertexMidptsB   = [];  // kept for cleanup compat
+let divideVertexMarkersB  = [];  // kept for cleanup compat
 let divideBoundaryLayer   = null; // orange outline of original lot
+let divideActive          = false; // true while divide mode is running — blocks other map clicks
+
+// Block all other map interactions while dividing
+function setDivideMode(active) {
+    divideActive = active;
+    // Prevent the map click from propagating to survey selection etc.
+    if (active) {
+        map.getContainer().style.cursor = 'default';
+    } else {
+        map.getContainer().style.cursor = '';
+    }
+}
 
 function pointInPolygon(point, polygon) {
     // Ray-casting algorithm
@@ -2275,24 +2290,51 @@ function makeMidpointMarker(pt, color, markerArray, insertAfterIdx, onInsert) {
     return m;
 }
 
-// Rebuild vertex markers + midpoint markers for one part
+// Compute Part B = original polygon minus Part A by walking the boundary
+// Strategy: Part B uses all original boundary vertices NOT inside Part A's coverage,
+// connected by the boundary of Part A where it touches the edge.
+// Simplified: Part B = original boundary vertices, with Part A's boundary vertices
+// replacing the section of original that Part A covers.
+function computePartB(originalPts, partAPts) {
+    // Part B = the complement polygon inside the original boundary
+    // Simple approach: Part B shares the edges of Part A that lie inside the original,
+    // and uses the remaining original vertices.
+    // We build Part B by: take all original vertices, then "cut out" Part A.
+    // Practical implementation: Part B uses all ORIGINAL vertices not enclosed by Part A,
+    // plus the Part A vertices (in reverse) to close the shape.
+    // This works well when Part A is drawn as a sub-region of the original.
+
+    // For a valid result: Part B = Part A vertices reversed + original boundary
+    // vertices that are NOT inside Part A (walking the original ring)
+    const partASet = new Set(partAPts.map(p => p.lat.toFixed(7) + ',' + p.lng.toFixed(7)));
+    const outside  = originalPts.filter(p => !pointInPolygon(p, partAPts));
+
+    // Build Part B: reverse of Part A + outside original vertices
+    const ptsB = [...partAPts].reverse().concat(outside);
+    return ptsB.length >= 3 ? ptsB : originalPts;
+}
+
+// Rebuild Part A polygon + midpoints, then auto-compute Part B
 function rebuildDivideMarkers(markerArray, midMarkerArray, color, layer, otherLayer) {
-    // Remove old midpoint markers
     midMarkerArray.forEach(m => map.removeLayer(m));
     midMarkerArray.length = 0;
 
     const pts = markerArray.map(m => m.getLatLng());
-
-    // Update the polygon
     if (layer) layer.setLatLngs(pts);
+
+    // Auto-compute Part B from remainder of original boundary
+    if (otherLayer && divideOriginalLatlngs.length >= 3) {
+        const ptsB = computePartB(divideOriginalLatlngs, pts);
+        otherLayer.setLatLngs(ptsB);
+    }
+
     updateDivideAreas();
 
-    // Create midpoint markers between each pair of vertices
+    // Midpoint insert markers on each edge of Part A
     pts.forEach(function(pt, i) {
         const next = pts[(i + 1) % pts.length];
         const mid  = L.latLng((pt.lat + next.lat) / 2, (pt.lng + next.lng) / 2);
         const mp   = makeMidpointMarker(mid, color, markerArray, i, function(insertPt, afterIdx) {
-            // Insert new vertex marker after afterIdx
             const newM = makeDraggableVertex(insertPt, color, markerArray, function() {
                 rebuildDivideMarkers(markerArray, midMarkerArray, color, layer, otherLayer);
             });
@@ -2303,10 +2345,6 @@ function rebuildDivideMarkers(markerArray, midMarkerArray, color, layer, otherLa
     });
 }
 
-function rebuildPolygonFromMarkers(markers) {
-    return markers.map(m => m.getLatLng());
-}
-
 function startInlineDivide(lotId) {
     const survey = currentLotSurvey;
     const lot    = (survey?.lots||[]).find(l => l.id === lotId);
@@ -2315,18 +2353,19 @@ function startInlineDivide(lotId) {
     const sub = document.getElementById('lot-subpanel-' + lotId);
     sub.innerHTML =
         '<div class="divide-panel">' +
-        '<div class="divide-panel-title"><i class="fas fa-cut" style="margin-right:6px"></i>Divide Plot — Reshape freely</div>' +
+        '<div class="divide-panel-title"><i class="fas fa-cut" style="margin-right:6px"></i>Divide Plot</div>' +
         '<p style="font-size:11px;color:#888;margin-bottom:8px">' +
-        '<b style="color:#1976d2">Blue</b> = Part A &nbsp;|&nbsp; <b style="color:#e53935">Red</b> = Part B<br>' +
-        '• <b>Drag</b> a solid dot to move that vertex<br>' +
-        '• <b>Click</b> a small hollow dot on an edge to add a vertex there<br>' +
-        '• <b>Right-click</b> a solid dot to remove it (min 3 per part)' +
+        'Shape <b style="color:#1976d2">Part A (blue)</b> — Part B fills the rest automatically.<br>' +
+        '• <b>Drag</b> a solid blue dot to move that vertex<br>' +
+        '• <b>Click</b> a hollow dot on an edge to add a vertex<br>' +
+        '• <b>Right-click</b> a solid dot to remove it (min 3)<br>' +
+        '<span style="color:#ff9800">Orange outline = original boundary. No vertex can go outside it.</span>' +
         '</p>' +
         '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">' +
-        '<div class="divide-half"><div class="divide-half-label" style="color:#1976d2">Part A <span style="font-size:10px;font-weight:400">(blue)</span></div>' +
+        '<div class="divide-half"><div class="divide-half-label" style="color:#1976d2">Part A — shape this</div>' +
         '<input type="text" id="divide-inline-ownerA" class="form-input" placeholder="Owner A" style="font-size:12px">' +
         '<div id="divide-inline-areaA" style="font-size:10.5px;color:#1976d2;margin-top:3px"></div></div>' +
-        '<div class="divide-half"><div class="divide-half-label" style="color:#e53935">Part B <span style="font-size:10px;font-weight:400">(red)</span></div>' +
+        '<div class="divide-half"><div class="divide-half-label" style="color:#e53935">Part B — auto-fills remainder</div>' +
         '<input type="text" id="divide-inline-ownerB" class="form-input" placeholder="Owner B" style="font-size:12px">' +
         '<div id="divide-inline-areaB" style="font-size:10.5px;color:#e53935;margin-top:3px"></div></div>' +
         '</div>' +
@@ -2342,7 +2381,6 @@ function startInlineDivide(lotId) {
     const ring = polygons[0];
     if (!ring || ring.length < 3) { showAlert('error', 'Lot has no drawable polygon.'); return; }
 
-    // Build latlngs for the original boundary
     divideOriginalLatlngs = ring.map(c => Array.isArray(c) ? L.latLng(c[0], c[1]) : L.latLng(c.lat, c.lng));
 
     // Clean up old layers
@@ -2352,29 +2390,30 @@ function startInlineDivide(lotId) {
     divideEditMarkers.forEach(m => map.removeLayer(m));
     divideVertexMarkersA.forEach(m => map.removeLayer(m));
     divideVertexMarkersB.forEach(m => map.removeLayer(m));
+    divideVertexMidptsA.forEach(m => map.removeLayer(m));
+    divideVertexMidptsB.forEach(m => map.removeLayer(m));
     divideEditMarkers = []; divideVertexMarkersA = []; divideVertexMarkersB = [];
+    divideVertexMidptsA = []; divideVertexMidptsB = [];
 
-    // Show original boundary in orange
+    // Orange boundary
     divideBoundaryLayer = L.polygon(divideOriginalLatlngs, {
-        color: '#ff9800', weight: 2.5, fill: false, dashArray: '6,4'
+        color: '#ff9800', weight: 2.5, fill: false, dashArray: '6,4', zIndex: 500
     }).addTo(map);
 
-    // Split the original polygon in half for initial division
-    // Use midpoint along each edge to create shared dividing line
-    const n = divideOriginalLatlngs.length;
+    // Initial Part A = first half of original vertices
+    const n    = divideOriginalLatlngs.length;
     const half = Math.floor(n / 2);
-    // Part A = vertices 0..half, Part B = vertices half..n (wrapping back)
-    let ptsA = divideOriginalLatlngs.slice(0, half + 1);
-    let ptsB = [divideOriginalLatlngs[half], ...divideOriginalLatlngs.slice(half), divideOriginalLatlngs[0]];
-    // Ensure at least 3 points each
-    if (ptsA.length < 3) ptsA = [...divideOriginalLatlngs.slice(0, 3)];
-    if (ptsB.length < 3) ptsB = [...divideOriginalLatlngs.slice(half), divideOriginalLatlngs[0], divideOriginalLatlngs[1]];
+    let ptsA   = divideOriginalLatlngs.slice(0, half + 1);
+    if (ptsA.length < 3) ptsA = divideOriginalLatlngs.slice(0, 3);
 
-    // Draw initial polygons
-    divideEditLayerA = L.polygon(ptsA, { color:'#1976d2', fillColor:'#1976d2', fillOpacity:0.25, weight:2 }).addTo(map);
-    divideEditLayerB = L.polygon(ptsB, { color:'#e53935', fillColor:'#e53935', fillOpacity:0.25, weight:2 }).addTo(map);
+    // Compute initial Part B from remainder
+    const ptsB = computePartB(divideOriginalLatlngs, ptsA);
 
-    // Create draggable vertex markers for Part A
+    // Draw both polygons
+    divideEditLayerA = L.polygon(ptsA, { color:'#1976d2', fillColor:'#1976d2', fillOpacity:0.3, weight:2.5 }).addTo(map);
+    divideEditLayerB = L.polygon(ptsB, { color:'#e53935', fillColor:'#e53935', fillOpacity:0.2, weight:1.5, dashArray:'4,3' }).addTo(map);
+
+    // Create draggable vertex markers ONLY for Part A
     ptsA.forEach(function(pt) {
         const m = makeDraggableVertex(pt, '#1976d2', divideVertexMarkersA, function() {
             rebuildDivideMarkers(divideVertexMarkersA, divideVertexMidptsA, '#1976d2', divideEditLayerA, divideEditLayerB);
@@ -2382,18 +2421,12 @@ function startInlineDivide(lotId) {
         divideVertexMarkersA.push(m);
     });
 
-    // Create draggable vertex markers for Part B
-    ptsB.forEach(function(pt) {
-        const m = makeDraggableVertex(pt, '#e53935', divideVertexMarkersB, function() {
-            rebuildDivideMarkers(divideVertexMarkersB, divideVertexMidptsB, '#e53935', divideEditLayerB, divideEditLayerA);
-        });
-        divideVertexMarkersB.push(m);
-    });
-
-    // Build initial midpoint markers for both parts
+    // Build midpoint markers for Part A only
     rebuildDivideMarkers(divideVertexMarkersA, divideVertexMidptsA, '#1976d2', divideEditLayerA, divideEditLayerB);
-    rebuildDivideMarkers(divideVertexMarkersB, divideVertexMidptsB, '#e53935', divideEditLayerB, divideEditLayerA);
     updateDivideAreas();
+
+    // Activate divide mode — blocks all other map interactions
+    setDivideMode(true);
 
     // Fly to show the lot
     try { map.fitBounds(L.polygon(divideOriginalLatlngs).getBounds(), { padding:[50, 50] }); } catch(e) {}
@@ -2415,6 +2448,7 @@ function updateDivideAreas() {
 }
 
 function cancelInlineDivide(lotId) {
+    setDivideMode(false);
     if (divideEditLayerA) { map.removeLayer(divideEditLayerA); divideEditLayerA = null; }
     if (divideEditLayerB) { map.removeLayer(divideEditLayerB); divideEditLayerB = null; }
     if (divideBoundaryLayer) { map.removeLayer(divideBoundaryLayer); divideBoundaryLayer = null; }
@@ -2436,18 +2470,21 @@ async function saveInlineDivide(lotId) {
     if (!ownerA || !ownerB) { showAlert('error', 'Enter owners for both parts.'); return; }
     if (!divideEditLayerA || !divideEditLayerB) { showAlert('error', 'No division drawn.'); return; }
 
-    // Read current polygon coords from the vertex markers (most accurate)
+    // Part A from vertex markers (user-shaped)
     const ptsA = divideVertexMarkersA.length >= 3
         ? divideVertexMarkersA.map(m => [m.getLatLng().lat, m.getLatLng().lng])
         : (divideEditLayerA.getLatLngs()[0] || []).map(p => [p.lat, p.lng]);
-    const ptsB = divideVertexMarkersB.length >= 3
-        ? divideVertexMarkersB.map(m => [m.getLatLng().lat, m.getLatLng().lng])
-        : (divideEditLayerB.getLatLngs()[0] || []).map(p => [p.lat, p.lng]);
+
+    // Part B auto-computed from layer (remainder)
+    const ptsB = (divideEditLayerB.getLatLngs()[0] || []).map(p => [p.lat, p.lng]);
 
     if (ptsA.length < 3 || ptsB.length < 3) { showAlert('error', 'Each part needs at least 3 points.'); return; }
 
     const areaA = polygonAreaSqm(ptsA.map(c => ({ lat: c[0], lng: c[1] })));
     const areaB = polygonAreaSqm(ptsB.map(c => ({ lat: c[0], lng: c[1] })));
+
+    const btn = document.querySelector('#lot-subpanel-' + lotId + ' button[onclick*="saveInlineDivide"]');
+    if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
 
     try {
         const res = await apiFetch('/api/lots/' + lotId + '/divide', 'POST', {
@@ -2466,8 +2503,12 @@ async function saveInlineDivide(lotId) {
             showAlert('success', 'Plot divided successfully.');
         } else {
             showAlert('error', res.message || 'Failed to divide.');
+            if (btn) { btn.disabled = false; btn.textContent = 'Save Division'; }
         }
-    } catch(e) { showAlert('error', e.message); }
+    } catch(e) {
+        showAlert('error', e.message);
+        if (btn) { btn.disabled = false; btn.textContent = 'Save Division'; }
+    }
 }
 
 // Keep old names as no-ops so nothing crashes if called somewhere
@@ -2948,6 +2989,7 @@ function undoCurrentDraw() {
 
 // Hook into map click/dblclick for add-lot mode
 map.on('click', function(e) {
+    if (divideActive) return;
     if (!addLotDrawing || drawingActive) return;
     addLotPoints.push(e.latlng);
     // Preview
@@ -2958,6 +3000,7 @@ map.on('click', function(e) {
 });
 
 map.on('dblclick', async function(e) {
+    if (divideActive) return;
     if (!addLotDrawing) return;
     if (addLotPoints.length > 0) addLotPoints.pop();
     if (addLotPoints.length < 3) {
@@ -3118,6 +3161,7 @@ function startDivideDrawB() {
 }
 
 map.on('click', function(e) {
+    if (divideActive) return;
     if ((!divideDrawingA && !divideDrawingB) || drawingActive || addLotDrawing) return;
     if (divideDrawingA) {
         dividePointsA.push(e.latlng);
@@ -3687,6 +3731,7 @@ function togglePinMode() {
 
 // Hook into map click for pin placement
 map.on('click', function(e) {
+    if (divideActive) return;
     if (!pinModeActive || drawingActive || addLotDrawing) return;
     pendingPinLatLng = e.latlng;
 
