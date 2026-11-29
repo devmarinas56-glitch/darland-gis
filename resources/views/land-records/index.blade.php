@@ -2596,16 +2596,8 @@ function showSurveyDetail(survey, selectedLotId = null) {
     const muniRow  = survey.municipality ? '<div class="stat-row"><span class="stat-lbl">Municipality</span><span class="stat-val">' + survey.municipality + '</span></div>' : '';
     const dateRow  = survey.date_registered ? '<div class="stat-row"><span class="stat-lbl">Date Registered</span><span class="stat-val">' + survey.date_registered + '</span></div>' : '';
 
-    const editBtn  = isAdmin
-        ? '<button class="btn-primary" style="margin-top:10px;width:100%"' +
-          ' onclick="openEditSurveyModal(' + survey.id + ',\'' + escJs(survey.lsn) + '\',\'' + escJs(survey.original_owner) + '\',\'' + escJs(survey.municipality||'') + '\',\'' + escJs(survey.date_registered||'') + '\',\'' + escJs(survey.notes||'') + '\')">' +
-          '<i class="fas fa-edit"></i> Edit Survey Info</button>'
-        : '';
-    const addBtn   = isAdmin
-        ? '<button class="btn-primary" style="margin-top:8px;width:100%;background:#2e7d32" onclick="openAddLotModal(' + survey.id + ')"><i class="fas fa-plus-circle"></i> Add Lot to Survey</button>'
-        : '';
     const delBtn   = isAdmin
-        ? '<button class="btn-secondary" style="margin-top:8px" onclick="deleteSurvey(' + survey.id + ',\'' + escJs(survey.lsn) + '\')"><i class="fas fa-trash" style="color:#e53935"></i> Delete Survey</button>'
+        ? '<button class="btn-secondary" style="margin-top:10px" onclick="deleteSurvey(' + survey.id + ',\'' + escJs(survey.lsn) + '\')"><i class="fas fa-trash" style="color:#e53935"></i> Delete Survey</button>'
         : '';
 
     c.innerHTML =
@@ -2628,7 +2620,7 @@ function showSurveyDetail(survey, selectedLotId = null) {
         '<div class="attach-list" id="surveyAttachList"><div class="attach-uploading">Loading\u2026</div></div>' +
         attachAdmin +
         '</div>' +
-        editBtn + addBtn + delBtn;
+        delBtn;
 
     loadSurveyAttachments(survey.id);
 }
