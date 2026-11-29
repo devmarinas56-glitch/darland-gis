@@ -2095,7 +2095,10 @@ function closeLotDetail(lotId) {
     divideEditMarkers.forEach(m => map.removeLayer(m));
     divideVertexMarkersA.forEach(m => map.removeLayer(m));
     divideVertexMarkersB.forEach(m => map.removeLayer(m));
+    divideVertexMidptsA.forEach(m => map.removeLayer(m));
+    divideVertexMidptsB.forEach(m => map.removeLayer(m));
     divideEditMarkers = []; divideVertexMarkersA = []; divideVertexMarkersB = [];
+    divideVertexMidptsA = []; divideVertexMidptsB = [];
     divideOriginalLatlngs = [];
 
     const container = document.getElementById(`lot-detail-inline-${lotId}`);
@@ -2183,6 +2186,8 @@ function showLotAttachPanel(lotId) {
 let divideOriginalLatlngs = [];  // the original lot boundary (for clamping)
 let divideVertexMarkersA  = [];  // draggable markers for Part A vertices
 let divideVertexMarkersB  = [];  // draggable markers for Part B vertices
+let divideVertexMidptsA   = [];  // midpoint insert markers for Part A
+let divideVertexMidptsB   = [];  // midpoint insert markers for Part B
 let divideBoundaryLayer   = null; // orange outline of original lot
 
 function pointInPolygon(point, polygon) {
@@ -2219,30 +2224,83 @@ function clampToPolygon(point, boundary) {
     return nearest;
 }
 
-function makeDraggableVertex(latlng, color, onDrag) {
+function makeDraggableVertex(latlng, color, markerArray, onDrag) {
     const marker = L.circleMarker(latlng, {
-        radius: 7, color: color, fillColor: color,
-        fillOpacity: 0.9, weight: 2.5,
+        radius: 8, color: '#fff', fillColor: color,
+        fillOpacity: 1, weight: 2.5,
         className: 'divide-vertex'
     }).addTo(map);
+    marker._isDivideVertex = true;
+    marker._color = color;
 
-    // Make draggable via mousedown + map mousemove
     let dragging = false;
     marker.on('mousedown touchstart', function(e) {
         dragging = true;
         map.dragging.disable();
         L.DomEvent.stop(e);
     });
+    // Right-click = remove vertex (min 3)
+    marker.on('contextmenu', function(e) {
+        L.DomEvent.stop(e);
+        const idx = markerArray.indexOf(marker);
+        if (idx === -1 || markerArray.length <= 3) return;
+        markerArray.splice(idx, 1);
+        map.removeLayer(marker);
+        onDrag(); // rebuild polygons + midpoints
+    });
     map.on('mousemove touchmove', function(e) {
         if (!dragging) return;
         const clamped = clampToPolygon(e.latlng, divideOriginalLatlngs);
         marker.setLatLng(clamped);
-        onDrag(clamped);
+        onDrag();
     });
     map.on('mouseup touchend', function() {
         if (dragging) { dragging = false; map.dragging.enable(); }
     });
     return marker;
+}
+
+// Midpoint marker — click to insert a new vertex
+function makeMidpointMarker(pt, color, markerArray, insertAfterIdx, onInsert) {
+    const m = L.circleMarker(pt, {
+        radius: 5, color: color, fillColor: '#fff',
+        fillOpacity: 0.9, weight: 2, opacity: 0.7,
+        className: 'divide-vertex'
+    }).addTo(map);
+    m._isMidpoint = true;
+    m.on('mousedown touchstart click', function(e) {
+        L.DomEvent.stop(e);
+        onInsert(pt, insertAfterIdx);
+    });
+    return m;
+}
+
+// Rebuild vertex markers + midpoint markers for one part
+function rebuildDivideMarkers(markerArray, midMarkerArray, color, layer, otherLayer) {
+    // Remove old midpoint markers
+    midMarkerArray.forEach(m => map.removeLayer(m));
+    midMarkerArray.length = 0;
+
+    const pts = markerArray.map(m => m.getLatLng());
+
+    // Update the polygon
+    if (layer) layer.setLatLngs(pts);
+    updateDivideAreas();
+
+    // Create midpoint markers between each pair of vertices
+    pts.forEach(function(pt, i) {
+        const next = pts[(i + 1) % pts.length];
+        const mid  = L.latLng((pt.lat + next.lat) / 2, (pt.lng + next.lng) / 2);
+        const mp   = makeMidpointMarker(mid, color, markerArray, i, function(insertPt, afterIdx) {
+            // Insert new vertex marker after afterIdx
+            const newM = makeDraggableVertex(insertPt, color, markerArray, function() {
+                rebuildDivideMarkers(markerArray, midMarkerArray, color, layer, otherLayer);
+            });
+            markerArray.splice(afterIdx + 1, 0, newM);
+            rebuildDivideMarkers(markerArray, midMarkerArray, color, layer, otherLayer);
+        });
+        midMarkerArray.push(mp);
+    });
 }
 
 function rebuildPolygonFromMarkers(markers) {
@@ -2257,8 +2315,13 @@ function startInlineDivide(lotId) {
     const sub = document.getElementById('lot-subpanel-' + lotId);
     sub.innerHTML =
         '<div class="divide-panel">' +
-        '<div class="divide-panel-title"><i class="fas fa-cut" style="margin-right:6px"></i>Divide Plot — Drag any vertex to reshape</div>' +
-        '<p style="font-size:11.5px;color:#888;margin-bottom:10px">Drag the <span style="color:#1976d2;font-weight:700">blue</span> or <span style="color:#e53935;font-weight:700">red</span> vertex handles to reshape each half. Shared edge points (white) move both halves together. No vertex can go outside the original boundary (orange outline).</p>' +
+        '<div class="divide-panel-title"><i class="fas fa-cut" style="margin-right:6px"></i>Divide Plot — Reshape freely</div>' +
+        '<p style="font-size:11px;color:#888;margin-bottom:8px">' +
+        '<b style="color:#1976d2">Blue</b> = Part A &nbsp;|&nbsp; <b style="color:#e53935">Red</b> = Part B<br>' +
+        '• <b>Drag</b> a solid dot to move that vertex<br>' +
+        '• <b>Click</b> a small hollow dot on an edge to add a vertex there<br>' +
+        '• <b>Right-click</b> a solid dot to remove it (min 3 per part)' +
+        '</p>' +
         '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">' +
         '<div class="divide-half"><div class="divide-half-label" style="color:#1976d2">Part A <span style="font-size:10px;font-weight:400">(blue)</span></div>' +
         '<input type="text" id="divide-inline-ownerA" class="form-input" placeholder="Owner A" style="font-size:12px">' +
@@ -2311,27 +2374,25 @@ function startInlineDivide(lotId) {
     divideEditLayerA = L.polygon(ptsA, { color:'#1976d2', fillColor:'#1976d2', fillOpacity:0.25, weight:2 }).addTo(map);
     divideEditLayerB = L.polygon(ptsB, { color:'#e53935', fillColor:'#e53935', fillOpacity:0.25, weight:2 }).addTo(map);
 
-    // Create draggable vertex markers for Part A (excluding shared edge)
-    ptsA.forEach(function(pt, i) {
-        const isShared = (i === ptsA.length - 1 || i === 0 && ptsA.length > 1);
-        const color = '#1976d2';
-        const m = makeDraggableVertex(pt, color, function() {
-            divideEditLayerA.setLatLngs(rebuildPolygonFromMarkers(divideVertexMarkersA));
-            updateDivideAreas();
+    // Create draggable vertex markers for Part A
+    ptsA.forEach(function(pt) {
+        const m = makeDraggableVertex(pt, '#1976d2', divideVertexMarkersA, function() {
+            rebuildDivideMarkers(divideVertexMarkersA, divideVertexMidptsA, '#1976d2', divideEditLayerA, divideEditLayerB);
         });
         divideVertexMarkersA.push(m);
     });
 
     // Create draggable vertex markers for Part B
-    ptsB.forEach(function(pt, i) {
-        const color = '#e53935';
-        const m = makeDraggableVertex(pt, color, function() {
-            divideEditLayerB.setLatLngs(rebuildPolygonFromMarkers(divideVertexMarkersB));
-            updateDivideAreas();
+    ptsB.forEach(function(pt) {
+        const m = makeDraggableVertex(pt, '#e53935', divideVertexMarkersB, function() {
+            rebuildDivideMarkers(divideVertexMarkersB, divideVertexMidptsB, '#e53935', divideEditLayerB, divideEditLayerA);
         });
         divideVertexMarkersB.push(m);
     });
 
+    // Build initial midpoint markers for both parts
+    rebuildDivideMarkers(divideVertexMarkersA, divideVertexMidptsA, '#1976d2', divideEditLayerA, divideEditLayerB);
+    rebuildDivideMarkers(divideVertexMarkersB, divideVertexMidptsB, '#e53935', divideEditLayerB, divideEditLayerA);
     updateDivideAreas();
 
     // Fly to show the lot
@@ -2360,7 +2421,10 @@ function cancelInlineDivide(lotId) {
     divideEditMarkers.forEach(m => map.removeLayer(m));
     divideVertexMarkersA.forEach(m => map.removeLayer(m));
     divideVertexMarkersB.forEach(m => map.removeLayer(m));
+    divideVertexMidptsA.forEach(m => map.removeLayer(m));
+    divideVertexMidptsB.forEach(m => map.removeLayer(m));
     divideEditMarkers = []; divideVertexMarkersA = []; divideVertexMarkersB = [];
+    divideVertexMidptsA = []; divideVertexMidptsB = [];
     divideOriginalLatlngs = [];
     const sub = document.getElementById('lot-subpanel-' + lotId);
     if (sub) sub.innerHTML = '';
