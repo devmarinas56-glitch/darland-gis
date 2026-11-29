@@ -235,36 +235,28 @@ class LandSurveyController extends Controller
     public function divideLot(Request $request, SurveyLot $lot)
     {
         $validated = $request->validate([
-            'polygon_a'   => ['required', 'array'],  // first half [[lat,lng],...]
-            'polygon_b'   => ['required', 'array'],  // second half
-            'area_a'      => ['required', 'numeric', 'min:0'],
-            'area_b'      => ['required', 'numeric', 'min:0'],
-            'owner_a'     => ['required', 'string'],
-            'owner_b'     => ['required', 'string'],
+            'polygon_a' => ['required', 'array'],
+            'polygon_b' => ['required', 'array'],
+            'owner_a'   => ['required', 'string'],
+            'owner_b'   => ['required', 'string'],
+            'area_a'    => ['nullable', 'numeric', 'min:0'],
+            'area_b'    => ['nullable', 'numeric', 'min:0'],
         ]);
 
-        $survey       = $lot->survey;
-        $oldLotNumber = $lot->lot_number;
+        $survey = $lot->survey;
 
-        // Server-side overlap check for both divided parts
-        $existingLots = SurveyLot::with('survey')->where('id', '!=', $lot->id)->get();
-        foreach (['polygon_a' => 'Part A', 'polygon_b' => 'Part B'] as $polyKey => $label) {
-            foreach ($existingLots as $existing) {
-                foreach ($existing->parsed_polygons as $existingPoly) {
-                    if ($this->polygonsOverlap($validated[$polyKey], $existingPoly)) {
-                        return response()->json([
-                            'success' => false,
-                            'message' => "Overlap detected! {$label} overlaps with existing Lot {$existing->lot_number} ({$existing->survey->lsn}). Cannot divide into overlapping plots.",
-                        ], 422);
-                    }
-                }
-            }
-        }
+        // If areas not supplied by client, recalculate server-side
+        $areaA = isset($validated['area_a']) && $validated['area_a'] > 0
+            ? round(floatval($validated['area_a']), 2)
+            : round($lot->area / 2, 2);
+        $areaB = isset($validated['area_b']) && $validated['area_b'] > 0
+            ? round(floatval($validated['area_b']), 2)
+            : ($lot->area - $areaA);
 
         // Update the original lot to be polygon A
         $lot->update([
             'polygons'   => json_encode([$validated['polygon_a']]),
-            'area'       => round(floatval($validated['area_a']), 2),
+            'area'       => $areaA,
             'owner_name' => $validated['owner_a'],
         ]);
 
@@ -274,8 +266,10 @@ class LandSurveyController extends Controller
             'land_survey_id' => $survey->id,
             'lot_number'     => $nextNum,
             'owner_name'     => $validated['owner_b'],
-            'area'           => round(floatval($validated['area_b']), 2),
+            'land_type'      => $lot->land_type ?? 'agricultural',
+            'area'           => $areaB,
             'polygons'       => json_encode([$validated['polygon_b']]),
+        ]);
             'notes'          => "Divided from Lot {$oldLotNumber}",
         ]);
 

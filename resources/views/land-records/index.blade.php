@@ -65,8 +65,28 @@
         .step-title { font-size: 12px; font-weight: 700; color: #1a2744; }
         .step-desc { font-size: 11px; color: #888; margin-top: 3px; margin-left: 30px; }
 
-        /* drawn lots list */
-        .drawn-lots { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; max-height: 180px; overflow-y: auto; }
+        /* ── Lot detail panel ── */
+        .lot-detail-panel { background:#f8f9fb; border:1.5px solid #e0e7f0; border-radius:10px; padding:12px 14px; margin-bottom:8px; }
+        .lot-detail-title { font-size:12px; font-weight:800; color:#1a2744; text-transform:uppercase; letter-spacing:0.4px; margin-bottom:8px; display:flex; align-items:center; justify-content:space-between; }
+        .lot-detail-row { display:flex; justify-content:space-between; padding:4px 0; border-bottom:1px solid #eef1f6; font-size:12px; }
+        .lot-detail-row:last-child { border-bottom:none; }
+        .lot-detail-label { color:#888; }
+        .lot-detail-val { font-weight:600; color:#222; }
+        .lot-action-bar { display:flex; gap:6px; margin-top:10px; }
+        .lot-action-btn { flex:1; padding:8px 6px; border:none; border-radius:7px; cursor:pointer; font-size:12px; font-weight:700; display:flex; align-items:center; justify-content:center; gap:5px; transition:opacity 0.15s; }
+        .lot-action-btn:hover { opacity:0.85; }
+        .lat-edit   { background:#e3f2fd; color:#1565c0; }
+        .lat-attach { background:#e8f5e9; color:#2e7d32; }
+        .lat-divide { background:#fff3e0; color:#e65100; }
+        /* Inline edit form */
+        .lot-edit-form { background:white; border:1.5px solid #d0dcef; border-radius:9px; padding:12px 14px; margin-top:8px; }
+        .lot-edit-form .form-row { margin-bottom:8px; }
+
+        /* Divide panel */
+        .divide-panel { background:white; border:1.5px solid #ffcc80; border-radius:9px; padding:12px 14px; margin-top:8px; }
+        .divide-panel-title { font-size:12px; font-weight:700; color:#e65100; margin-bottom:8px; }
+        .divide-half { background:#f9f9f9; border-radius:7px; padding:8px 10px; margin-bottom:6px; border:1.5px solid #eee; }
+        .divide-half-label { font-size:11px; font-weight:700; color:#555; margin-bottom:4px; }
         .drawn-lot-row { background: #f9fafb; border: 1px solid #e8edf5; border-radius: 7px; padding: 8px 10px; display: flex; align-items: center; gap: 8px; }
         .drawn-lot-num { width: 26px; height: 26px; background: #1a2744; color: white; border-radius: 5px; font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
         .drawn-lot-input { flex: 1; padding: 5px 8px; border: 1px solid #ddd; border-radius: 5px; font-size: 12px; color: #333; }
@@ -874,64 +894,83 @@
     </div>
 </div>
 
-<!-- Edit Lot Modal -->
-<div id="editLotModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:9999;align-items:center;justify-content:center">
-    <div style="background:white;border-radius:14px;padding:26px;width:380px;max-height:88vh;overflow-y:auto;box-shadow:0 10px 40px rgba(0,0,0,0.2)">
-        <h3 style="font-size:15px;font-weight:700;color:#1a2744;margin-bottom:16px"><i class="fas fa-pencil-alt" style="margin-right:6px"></i>Edit Lot</h3>
-        <input type="hidden" id="editLotId">
-        <div class="form-row"><label class="form-label">Lot Number</label><input type="number" id="editLotNumber" class="form-input" min="1"></div>
-        <div class="form-row"><label class="form-label">Owner Name</label><input type="text" id="editOwnerName" class="form-input"></div>
-        <div class="form-row"><label class="form-label">Notes</label><input type="text" id="editLotNotes" class="form-input" placeholder="Optional"></div>
-
-        <!-- Lot attachments -->
-        <div class="attach-section" id="lotAttachSection">
-            <div class="attach-title">
-                <i class="fas fa-paperclip"></i> Documents &amp; Photos
-                <span class="attach-count" id="lotAttachCount">0</span>
-            </div>
-            <div class="attach-list" id="lotAttachList"></div>
-            @if(auth()->user()->role === 'admin')
-            <div class="attach-drop" id="lotAttachDrop"
-                 onclick="document.getElementById('lotAttachInput').click()"
-                 ondragover="event.preventDefault();this.classList.add('dragover')"
-                 ondragleave="this.classList.remove('dragover')"
-                 ondrop="handleLotAttachDrop(event)">
-                <div class="attach-drop-text"><i class="fas fa-cloud-upload-alt" style="margin-right:5px"></i>Click or drag to attach — photos, PDFs, Word, Excel</div>
-                <input type="file" id="lotAttachInput" multiple
-                       accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.gif,.webp,.bmp"
-                       onchange="uploadLotAttachments(this.files)">
-            </div>
-            @endif
-        </div>
-
-        <div style="display:flex;gap:10px;margin-top:16px">
-            <button onclick="closeEditModal()" style="flex:1;padding:9px;background:#f5f5f5;color:#555;border:none;border-radius:7px;cursor:pointer;font-size:13px">Cancel</button>
-            <button onclick="saveLotEdit()"    style="flex:1;padding:9px;background:#1a2744;color:white;border:none;border-radius:7px;cursor:pointer;font-size:13px;font-weight:700">Save</button>
-        </div>
-    </div>
-</div>
+<!-- Lot Detail Panel (inline in surveys tab, no modal) -->
+<!-- This is rendered dynamically by showLotDetail() into #lotDetailPanel -->
 
 <!-- Add Lot to Survey Modal -->
 <div id="addLotModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:9999;align-items:center;justify-content:center">
-    <div style="background:white;border-radius:14px;padding:26px;width:360px;box-shadow:0 10px 40px rgba(0,0,0,0.2)">
-        <h3 style="font-size:15px;font-weight:700;color:#1a2744;margin-bottom:6px"><i class="fas fa-plus-circle" style="margin-right:6px;color:#2e7d32"></i>Add Lot to Survey <span class="info-tip" data-tip="Draw a new lot on the map and assign an owner. The lot is added to the existing survey and the total area is recalculated automatically.">?</span></h3>
-        <p style="font-size:12px;color:#888;margin-bottom:16px">Draw the new lot on the map, then fill in details below.</p>
+    <div style="background:white;border-radius:14px;padding:24px;width:380px;box-shadow:0 10px 40px rgba(0,0,0,0.2)">
+        <h3 style="font-size:15px;font-weight:700;color:#1a2744;margin-bottom:4px">
+            <i class="fas fa-plus-circle" style="margin-right:7px;color:#2e7d32"></i>Add Sub-lot to Survey
+        </h3>
+        <p style="font-size:12px;color:#888;margin-bottom:14px">Draw the new lot inside the survey boundary. It cannot cross or go outside existing lots.</p>
         <input type="hidden" id="addLotSurveyId">
-        <div id="addLotOverlapWarning" style="display:none;background:#fff3e0;border:1px solid #ff9800;border-radius:6px;padding:8px 10px;margin-bottom:10px;font-size:11.5px;color:#e65100">
-            <i class="fas fa-exclamation-triangle"></i> Overlap detected with existing lots.
+
+        <!-- Owner + land type -->
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">
+            <div class="form-row" style="margin:0">
+                <label class="form-label">Owner Name <span style="color:#e53935">*</span></label>
+                <input type="text" id="addLotOwner" class="form-input" placeholder="Owner name">
+            </div>
+            <div class="form-row" style="margin:0">
+                <label class="form-label">Land Type</label>
+                <select id="addLotType" class="form-input" style="font-size:12px;padding:6px 8px">
+                    <option value="agricultural">Agricultural</option>
+                    <option value="residential">Residential</option>
+                    <option value="commercial">Commercial</option>
+                    <option value="industrial">Industrial</option>
+                    <option value="government">Government</option>
+                    <option value="other">Other</option>
+                </select>
+            </div>
         </div>
-        <div class="form-row"><label class="form-label">Owner Name</label><input type="text" id="addLotOwner" class="form-input" placeholder="Owner of new lot"></div>
-        <div class="form-row"><label class="form-label">Notes (optional)</label><input type="text" id="addLotNotes" class="form-input" placeholder="Optional"></div>
-        <div style="background:#f0f4ff;border-radius:7px;padding:10px;margin-bottom:12px;font-size:12px;color:#555">
-            <div id="addLotDrawStatus"><i class="fas fa-draw-polygon"></i> Click <strong>Draw Lot</strong> then trace on the map. Double-click to finish.</div>
+        <div class="form-row" style="margin-bottom:12px">
+            <label class="form-label">Notes (optional)</label>
+            <input type="text" id="addLotNotes" class="form-input" placeholder="Optional notes">
+        </div>
+
+        <!-- Status / area feedback -->
+        <div id="addLotStatus" style="background:#f0f4ff;border-radius:8px;padding:10px 12px;margin-bottom:12px;font-size:12px;color:#555">
+            <i class="fas fa-info-circle" style="color:#1a2744;margin-right:5px"></i>
+            Click <strong>Start Drawing</strong> to trace the new lot on the map.
             <div id="addLotAreaDisplay" style="display:none;margin-top:4px;color:#2e7d32;font-weight:600"></div>
         </div>
-        <button id="addLotDrawBtn" onclick="startAddLotDraw()" style="width:100%;padding:9px;background:#2e7d32;color:white;border:none;border-radius:7px;cursor:pointer;font-size:13px;font-weight:700;margin-bottom:10px">
-            <i class="fas fa-draw-polygon"></i> <span id="addLotDrawBtnText">Draw Lot on Map</span>
-        </button>
+
+        <!-- Draw controls — 3 states: idle / drawing / drawn -->
+        <div id="addLotDrawControls" style="margin-bottom:12px">
+            <!-- Idle state -->
+            <div id="addLotCtrlIdle">
+                <button onclick="startAddLotDraw()" style="width:100%;padding:9px;background:#2e7d32;color:white;border:none;border-radius:7px;cursor:pointer;font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:7px">
+                    <i class="fas fa-draw-polygon"></i> Start Drawing on Map
+                </button>
+            </div>
+            <!-- Drawing state (shown while actively placing points) -->
+            <div id="addLotCtrlDrawing" style="display:none;display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px">
+                <button onclick="undoAddLotPoint()" style="padding:8px 6px;background:#fff3e0;color:#e65100;border:1.5px solid #ffcc80;border-radius:7px;cursor:pointer;font-size:12px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:5px">
+                    <i class="fas fa-undo"></i> Undo
+                </button>
+                <button onclick="finishAddLotDraw()" style="padding:8px 6px;background:#1976d2;color:white;border:none;border-radius:7px;cursor:pointer;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:5px">
+                    <i class="fas fa-check"></i> Finish
+                </button>
+                <button onclick="eraseAddLotDraw()" style="padding:8px 6px;background:#ffebee;color:#e53935;border:1.5px solid #ffcdd2;border-radius:7px;cursor:pointer;font-size:12px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:5px">
+                    <i class="fas fa-eraser"></i> Erase
+                </button>
+            </div>
+            <!-- Drawn state (polygon placed, can redraw) -->
+            <div id="addLotCtrlDrawn" style="display:none">
+                <button onclick="eraseAddLotDraw()" style="width:100%;padding:8px;background:#fff3e0;color:#e65100;border:1.5px solid #ffcc80;border-radius:7px;cursor:pointer;font-size:12px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:7px">
+                    <i class="fas fa-redo"></i> Redraw
+                </button>
+            </div>
+        </div>
+
+        <div id="addLotOverlapWarning" style="display:none;background:#ffebee;border:1px solid #ffcdd2;border-radius:7px;padding:8px 10px;margin-bottom:10px;font-size:11.5px;color:#c62828">
+            <i class="fas fa-ban"></i> <span id="addLotOverlapMsg">Cannot place lot here.</span>
+        </div>
+
         <div style="display:flex;gap:10px">
             <button onclick="closeAddLotModal()" style="flex:1;padding:9px;background:#f5f5f5;color:#555;border:none;border-radius:7px;cursor:pointer;font-size:13px">Cancel</button>
-            <button onclick="saveAddLot()" style="flex:1;padding:9px;background:#1a2744;color:white;border:none;border-radius:7px;cursor:pointer;font-size:13px;font-weight:700">Save Lot</button>
+            <button onclick="saveAddLot()" id="addLotSaveBtn" style="flex:1;padding:9px;background:#1a2744;color:white;border:none;border-radius:7px;cursor:pointer;font-size:13px;font-weight:700">Save Sub-lot</button>
         </div>
     </div>
 </div>
@@ -1791,23 +1830,26 @@ function renderSurveyOnMap(survey) {
 
 // ── Lot popup — opens full detail panel in sidebar ────────────
 function openLotPopup(lot, layer) {
+function openLotPopup(lot, layer) {
     // Find the survey this lot belongs to
     const survey = allSurveys.find(s => (s.lots||[]).some(l => l.id === lot.id));
     if (!survey) return;
 
-    // Highlight this layer
-    layer.setStyle({ weight: 3, color: '#1a2744', fillOpacity: 0.45 });
+    // Highlight briefly
+    layer.setStyle({ weight: 3, color: '#e65100', fillOpacity: 0.45 });
     setTimeout(() => layer.setStyle({ weight: 1.5, color: '#1a2744', fillColor: '#3a5a9a', fillOpacity: 0.3 }), 3000);
 
-    // Show survey detail panel with this lot pre-selected
+    // Show survey detail with this lot selected/expanded
     showSurveyDetail(survey, lot.id);
     switchTab('surveys');
 
-    // Scroll the lot into view in the list
     setTimeout(() => {
         const lotEl = document.getElementById(`lot-row-${lot.id}`);
-        if (lotEl) lotEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    }, 150);
+        if (lotEl) {
+            lotEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            selectLotDetail(lot.id, survey.id);
+        }
+    }, 200);
 }
 
 // ── Edit modal ────────────────────────────────────────────────
@@ -1948,27 +1990,353 @@ async function saveSurveyEdit() {
     } catch(e) { showAlert('error', e.message); }
 }
 
-function openEditModal(lotId, lotNum, ownerName, notes) {
-    document.getElementById('editLotId').value = lotId;
-    document.getElementById('editLotNumber').value = lotNum;
-    document.getElementById('editOwnerName').value = ownerName;
-    document.getElementById('editLotNotes').value = notes;
-    document.getElementById('editLotModal').style.display = 'flex';
+// ── Lot detail inline panel ───────────────────────────────────
+let currentLotId     = null;
+let currentLotSurvey = null;
+let divideEditLayerA = null;
+let divideEditLayerB = null;
+let divideEditMarkers= [];
+
+function selectLotDetail(lotId, surveyId) {
+    // Toggle: clicking the same lot collapses it
+    if (currentLotId === lotId) {
+        currentLotId = null;
+        const panel = document.getElementById(`lot-detail-inline-${lotId}`);
+        if (panel) panel.innerHTML = '';
+        const row = document.getElementById(`lot-row-${lotId}`);
+        if (row) row.style.cssText = '';
+        return;
+    }
+
+    // Collapse any previously open detail
+    if (currentLotId) {
+        const old = document.getElementById(`lot-detail-inline-${currentLotId}`);
+        if (old) old.innerHTML = '';
+        const oldRow = document.getElementById(`lot-row-${currentLotId}`);
+        if (oldRow) oldRow.style.border = '';
+    }
+
+    currentLotId     = lotId;
+    currentLotSurvey = allSurveys.find(s => s.id === surveyId);
+    const lot        = (currentLotSurvey?.lots || []).find(l => l.id === lotId);
+    if (!lot) return;
+
+    // Highlight the lot on the map
+    if (surveyLayers[surveyId]?.lots?.[lotId]) {
+        surveyLayers[surveyId].lots[lotId].forEach(l => {
+            if (l.setStyle) l.setStyle({ weight:3, color:'#e65100', fillOpacity:0.45 });
+        });
+    }
+
+    const row = document.getElementById(`lot-row-${lotId}`);
+    if (row) row.style.cssText = 'border:2px solid #1a2744;background:#f0f4ff;border-radius:8px;cursor:pointer;';
+
+    // Ensure the inline container exists (may need to be inserted after the row)
+    let container = document.getElementById(`lot-detail-inline-${lotId}`);
+    if (!container) {
+        container = document.createElement('div');
+        container.id = `lot-detail-inline-${lotId}`;
+        row.after(container);
+    }
+
+    showLotDetailPanel(lot, container);
+
+    setTimeout(() => container.scrollIntoView({ behavior:'smooth', block:'nearest' }), 100);
+}
+
+function showLotDetailPanel(lot, container) {
+    const areaHa  = (lot.area / 10000).toFixed(4);
+    const ltColor = { agricultural:'#2e7d32', residential:'#1565c0', commercial:'#e65100', industrial:'#6a1b9a', government:'#00838f', other:'#555' };
+    const ltBg    = { agricultural:'#e8f5e9', residential:'#e3f2fd', commercial:'#fff3e0', industrial:'#f3e5f5', government:'#e0f7fa', other:'#f5f5f5' };
+    const lt      = lot.land_type || 'agricultural';
+
+    container.innerHTML = `
+    <div class="lot-detail-panel">
+        <div class="lot-detail-title">
+            <span><i class="fas fa-draw-polygon" style="margin-right:5px;color:#1a2744"></i>Lot ${lot.lot_number} Details</span>
+            <button onclick="closeLotDetail(${lot.id})" style="background:none;border:none;color:#bbb;cursor:pointer;font-size:13px;padding:2px 4px"><i class="fas fa-times"></i></button>
+        </div>
+        <div class="lot-detail-row"><span class="lot-detail-label">Owner</span><span class="lot-detail-val">${lot.owner_name}</span></div>
+        <div class="lot-detail-row"><span class="lot-detail-label">Area</span><span class="lot-detail-val">${Number(lot.area).toLocaleString()} sqm · ${areaHa} ha</span></div>
+        <div class="lot-detail-row"><span class="lot-detail-label">Land Type</span><span class="lot-detail-val"><span style="padding:2px 8px;border-radius:6px;font-size:11px;font-weight:600;background:${ltBg[lt]||'#f5f5f5'};color:${ltColor[lt]||'#555'}">${lt.charAt(0).toUpperCase()+lt.slice(1)}</span></span></div>
+        ${lot.notes ? `<div class="lot-detail-row"><span class="lot-detail-label">Notes</span><span class="lot-detail-val" style="font-size:11.5px;font-style:italic">${lot.notes}</span></div>` : ''}
+        <div class="lot-detail-row"><span class="lot-detail-label">Attachments</span><span class="lot-detail-val">${lot.attachment_count || 0} file${lot.attachment_count!==1?'s':''}</span></div>
+
+        <!-- Action bar -->
+        ${isAdmin ? `
+        <div class="lot-action-bar" style="margin-top:10px">
+            <button class="lot-action-btn lat-edit"   onclick="showLotEditForm(${lot.id})"><i class="fas fa-pencil-alt"></i> Edit</button>
+            <button class="lot-action-btn lat-attach" onclick="showLotAttachPanel(${lot.id})"><i class="fas fa-paperclip"></i> Attach</button>
+            <button class="lot-action-btn lat-divide" onclick="startInlineDivide(${lot.id})"><i class="fas fa-cut"></i> Divide</button>
+        </div>
+        ` : ''}
+
+        <!-- Sub-panels rendered here -->
+        <div id="lot-subpanel-${lot.id}"></div>
+    </div>`;
+
+    // Load attachments count
+    loadLotAttachments(lot.id);
+}
+
+function closeLotDetail(lotId) {
+    // Reset map style
+    if (currentLotSurvey && surveyLayers[currentLotSurvey.id]?.lots?.[lotId]) {
+        surveyLayers[currentLotSurvey.id].lots[lotId].forEach(l => {
+            if (l.setStyle) l.setStyle({ weight:1.5, color:'#1a2744', fillColor:'#3a5a9a', fillOpacity:0.3 });
+        });
+    }
+    // Clean up divide layers
+    if (divideEditLayerA) { map.removeLayer(divideEditLayerA); divideEditLayerA = null; }
+    if (divideEditLayerB) { map.removeLayer(divideEditLayerB); divideEditLayerB = null; }
+    divideEditMarkers.forEach(m => map.removeLayer(m));
+    divideEditMarkers = [];
+
+    const container = document.getElementById(`lot-detail-inline-${lotId}`);
+    if (container) container.innerHTML = '';
+    const row = document.getElementById(`lot-row-${lotId}`);
+    if (row) row.style.cssText = 'cursor:pointer;';
+    currentLotId = null;
+}
+
+// ── Edit Plot inline form ─────────────────────────────────────
+function showLotEditForm(lotId) {
+    const survey = currentLotSurvey;
+    const lot    = (survey?.lots||[]).find(l => l.id === lotId);
+    if (!lot) return;
+    const sub = document.getElementById(`lot-subpanel-${lotId}`);
+    sub.innerHTML = `
+    <div class="lot-edit-form" style="margin-top:8px">
+        <div style="font-size:12px;font-weight:700;color:#1a2744;margin-bottom:8px"><i class="fas fa-pencil-alt" style="margin-right:5px"></i>Edit Plot Info</div>
+        <div class="form-row">
+            <label class="form-label">Owner Name <span style="color:#e53935">*</span></label>
+            <input type="text" id="lot-edit-owner-${lotId}" class="form-input" value="${escJs(lot.owner_name)}" placeholder="Owner name">
+        </div>
+        <div class="form-row">
+            <label class="form-label">Land Type</label>
+            <select id="lot-edit-type-${lotId}" class="form-input" style="font-size:12px;padding:6px 8px">
+                ${['agricultural','residential','commercial','industrial','government','other'].map(t =>
+                    `<option value="${t}" ${(lot.land_type||'agricultural')===t?'selected':''}>${t.charAt(0).toUpperCase()+t.slice(1)}</option>`
+                ).join('')}
+            </select>
+        </div>
+        <div class="form-row">
+            <label class="form-label">Notes</label>
+            <input type="text" id="lot-edit-notes-${lotId}" class="form-input" value="${escJs(lot.notes||'')}" placeholder="Optional">
+        </div>
+        <div style="display:flex;gap:8px;margin-top:8px">
+            <button onclick="document.getElementById('lot-subpanel-${lotId}').innerHTML=''" style="flex:1;padding:7px;background:#f5f5f5;color:#555;border:none;border-radius:7px;cursor:pointer;font-size:12px">Cancel</button>
+            <button onclick="saveLotInlineEdit(${lotId})" style="flex:1;padding:7px;background:#1a2744;color:white;border:none;border-radius:7px;cursor:pointer;font-size:12px;font-weight:700">Save</button>
+        </div>
+    </div>`;
+}
+
+async function saveLotInlineEdit(lotId) {
+    const owner = document.getElementById(`lot-edit-owner-${lotId}`)?.value.trim();
+    const lt    = document.getElementById(`lot-edit-type-${lotId}`)?.value;
+    const notes = document.getElementById(`lot-edit-notes-${lotId}`)?.value.trim();
+    if (!owner) { showAlert('error','Owner name is required.'); return; }
+    try {
+        const survey = currentLotSurvey;
+        const lot    = (survey?.lots||[]).find(l => l.id === lotId);
+        const res    = await apiFetch(`/api/lots/${lotId}`, 'PUT', {
+            lot_number: lot?.lot_number, owner_name: owner, land_type: lt, notes,
+        });
+        if (res.success) {
+            showAlert('success','Plot updated.');
+            await loadSurveys();
+            const updated = allSurveys.find(s => s.id === survey.id);
+            if (updated) showSurveyDetail(updated, lotId);
+        }
+    } catch(e) { showAlert('error', e.message); }
+}
+
+// ── Attachment panel inline ───────────────────────────────────
+function showLotAttachPanel(lotId) {
+    const sub = document.getElementById(`lot-subpanel-${lotId}`);
+    sub.innerHTML = `
+    <div class="lot-edit-form" style="margin-top:8px">
+        <div style="font-size:12px;font-weight:700;color:#2e7d32;margin-bottom:8px"><i class="fas fa-paperclip" style="margin-right:5px"></i>Attachments</div>
+        <div class="attach-list" id="lotAttachList"></div>
+        <div class="attach-drop" id="lotAttachDrop" style="margin-top:8px"
+             onclick="document.getElementById('lotAttachInput').click()"
+             ondragover="event.preventDefault();this.classList.add('dragover')"
+             ondragleave="this.classList.remove('dragover')"
+             ondrop="handleLotAttachDrop(event)">
+            <div class="attach-drop-text"><i class="fas fa-cloud-upload-alt" style="margin-right:5px"></i>Click or drag to attach</div>
+        </div>
+        <input type="file" id="lotAttachInput" multiple style="display:none"
+               accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.gif,.webp,.bmp"
+               onchange="uploadLotAttachments(this.files)">
+        <button onclick="document.getElementById('lot-subpanel-${lotId}').innerHTML=''" style="width:100%;margin-top:8px;padding:7px;background:#f5f5f5;color:#555;border:none;border-radius:7px;cursor:pointer;font-size:12px">Done</button>
+    </div>`;
+    // Set global lot id for attachment functions
+    currentLotId = lotId;
     loadLotAttachments(lotId);
 }
-function closeEditModal() { document.getElementById('editLotModal').style.display = 'none'; }
 
-async function saveLotEdit() {
-    const id    = document.getElementById('editLotId').value;
-    const num   = document.getElementById('editLotNumber').value;
-    const owner = document.getElementById('editOwnerName').value.trim();
-    const notes = document.getElementById('editLotNotes').value.trim();
-    if (!owner) { alert('Owner name is required.'); return; }
-    try {
-        const res = await apiFetch(`/api/lots/${id}`, 'PUT', { lot_number: num, owner_name: owner, notes });
-        if (res.success) { closeEditModal(); map.closePopup(); await loadSurveys(); }
-    } catch(e) { alert('Error: ' + e.message); }
+// ── Divide Plot — drag-to-reshape ─────────────────────────────
+function startInlineDivide(lotId) {
+    const survey = currentLotSurvey;
+    const lot    = (survey?.lots||[]).find(l => l.id === lotId);
+    if (!lot) return;
+
+    const sub = document.getElementById(`lot-subpanel-${lotId}`);
+    sub.innerHTML = `
+    <div class="divide-panel">
+        <div class="divide-panel-title"><i class="fas fa-cut" style="margin-right:6px"></i>Divide Plot — Drag vertices to reshape each half</div>
+        <p style="font-size:11.5px;color:#888;margin-bottom:10px">The original plot is split into two. Drag the yellow handle to move the dividing line. Each half keeps its own owner.</p>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">
+            <div class="divide-half">
+                <div class="divide-half-label" style="color:#1976d2">Part A</div>
+                <input type="text" id="divide-inline-ownerA" class="form-input" placeholder="Owner A" style="font-size:12px">
+                <div id="divide-inline-areaA" style="font-size:10.5px;color:#1976d2;margin-top:3px"></div>
+            </div>
+            <div class="divide-half">
+                <div class="divide-half-label" style="color:#e53935">Part B</div>
+                <input type="text" id="divide-inline-ownerB" class="form-input" placeholder="Owner B" style="font-size:12px">
+                <div id="divide-inline-areaB" style="font-size:10.5px;color:#e53935;margin-top:3px"></div>
+            </div>
+        </div>
+        <div style="display:flex;gap:8px">
+            <button onclick="cancelInlineDivide(${lotId})" style="flex:1;padding:7px;background:#f5f5f5;color:#555;border:none;border-radius:7px;cursor:pointer;font-size:12px">Cancel</button>
+            <button onclick="saveInlineDivide(${lotId})" style="flex:1;padding:7px;background:#1a2744;color:white;border:none;border-radius:7px;cursor:pointer;font-size:12px;font-weight:700">Save Division</button>
+        </div>
+    </div>`;
+
+    // Parse the lot's polygon
+    let polygons = [];
+    try { polygons = JSON.parse(lot.polygons || '[]'); } catch(e) {}
+    if (!polygons.length) { showAlert('error','No polygon data for this lot.'); return; }
+
+    // Use first polygon ring
+    const ring = polygons[0];
+    if (!ring || ring.length < 3) { showAlert('error','Lot has no drawable polygon.'); return; }
+
+    const latlngs = ring.map(c => Array.isArray(c) ? L.latLng(c[0],c[1]) : L.latLng(c.lat,c.lng));
+
+    // Find midpoint of the polygon for the initial dividing line
+    const lats  = latlngs.map(p => p.lat);
+    const lngs  = latlngs.map(p => p.lng);
+    const midLat = (Math.min(...lats) + Math.max(...lats)) / 2;
+    const minLng = Math.min(...lngs);
+    const maxLng = Math.max(...lngs);
+
+    // Split polygon by horizontal midline into Part A (top) and Part B (bottom)
+    const partA = latlngs.filter(p => p.lat >= midLat);
+    const partB = latlngs.filter(p => p.lat <  midLat);
+    // Add midline corners to each part to close the polygons
+    const midLeft  = L.latLng(midLat, minLng);
+    const midRight = L.latLng(midLat, maxLng);
+
+    const ringA = partA.length >= 1 ? [...partA, midRight, midLeft] : latlngs;
+    const ringB = partB.length >= 1 ? [midLeft, midRight, ...partB] : latlngs;
+
+    // Draw the two parts with draggable vertices
+    if (divideEditLayerA) { map.removeLayer(divideEditLayerA); }
+    if (divideEditLayerB) { map.removeLayer(divideEditLayerB); }
+    divideEditMarkers.forEach(m => map.removeLayer(m));
+    divideEditMarkers = [];
+
+    divideEditLayerA = L.polygon(ringA, { color:'#1976d2', fillColor:'#1976d2', fillOpacity:0.25, weight:2.5 }).addTo(map);
+    divideEditLayerB = L.polygon(ringB, { color:'#e53935', fillColor:'#e53935', fillOpacity:0.25, weight:2.5 }).addTo(map);
+
+    updateDivideAreas();
+
+    // Draggable midline handle (yellow circle at midpoint)
+    const midHandle = L.circleMarker(L.latLng(midLat, (minLng+maxLng)/2), {
+        radius:9, color:'#ff9800', fillColor:'#ffcc02', fillOpacity:1, weight:2.5
+    }).addTo(map);
+    midHandle.getElement && midHandle.getElement()?.setAttribute('style','cursor:ns-resize');
+
+    // Make midHandle draggable
+    let dragging = false;
+    let currentMidLat = midLat;
+
+    midHandle.on('mousedown', function(e) {
+        dragging = true;
+        map.dragging.disable();
+        L.DomEvent.stop(e);
+    });
+    map.on('mousemove', function(e) {
+        if (!dragging) return;
+        currentMidLat = e.latlng.lat;
+        const newMidLeft  = L.latLng(currentMidLat, minLng);
+        const newMidRight = L.latLng(currentMidLat, maxLng);
+        const newA = latlngs.filter(p => p.lat >= currentMidLat);
+        const newB = latlngs.filter(p => p.lat <  currentMidLat);
+        divideEditLayerA.setLatLngs(newA.length ? [...newA, newMidRight, newMidLeft] : latlngs);
+        divideEditLayerB.setLatLngs(newB.length ? [newMidLeft, newMidRight, ...newB] : latlngs);
+        midHandle.setLatLng(L.latLng(currentMidLat, (minLng+maxLng)/2));
+        updateDivideAreas();
+    });
+    map.on('mouseup', function() {
+        if (dragging) { dragging = false; map.dragging.enable(); }
+    });
+
+    divideEditMarkers.push(midHandle);
+
+    // Fly to show the lot
+    if (latlngs.length > 1) {
+        try { map.fitBounds(L.polygon(latlngs).getBounds(), { padding:[60,60] }); } catch(e) {}
+    }
 }
+
+function updateDivideAreas() {
+    if (divideEditLayerA) {
+        const pts  = divideEditLayerA.getLatLngs()[0] || [];
+        const area = polygonAreaSqm(pts);
+        const el   = document.getElementById('divide-inline-areaA');
+        if (el) el.textContent = `${Math.round(area).toLocaleString()} sqm · ${(area/10000).toFixed(4)} ha`;
+    }
+    if (divideEditLayerB) {
+        const pts  = divideEditLayerB.getLatLngs()[0] || [];
+        const area = polygonAreaSqm(pts);
+        const el   = document.getElementById('divide-inline-areaB');
+        if (el) el.textContent = `${Math.round(area).toLocaleString()} sqm · ${(area/10000).toFixed(4)} ha`;
+    }
+}
+
+function cancelInlineDivide(lotId) {
+    if (divideEditLayerA) { map.removeLayer(divideEditLayerA); divideEditLayerA = null; }
+    if (divideEditLayerB) { map.removeLayer(divideEditLayerB); divideEditLayerB = null; }
+    divideEditMarkers.forEach(m => map.removeLayer(m));
+    divideEditMarkers = [];
+    document.getElementById(`lot-subpanel-${lotId}`).innerHTML = '';
+}
+
+async function saveInlineDivide(lotId) {
+    const ownerA = document.getElementById('divide-inline-ownerA')?.value.trim();
+    const ownerB = document.getElementById('divide-inline-ownerB')?.value.trim();
+    if (!ownerA || !ownerB) { showAlert('error','Enter owners for both parts.'); return; }
+    if (!divideEditLayerA || !divideEditLayerB) { showAlert('error','No division drawn.'); return; }
+
+    const ptsA  = (divideEditLayerA.getLatLngs()[0] || []).map(p => [p.lat, p.lng]);
+    const ptsB  = (divideEditLayerB.getLatLngs()[0] || []).map(p => [p.lat, p.lng]);
+    if (ptsA.length < 3 || ptsB.length < 3) { showAlert('error','Each part needs at least 3 points.'); return; }
+
+    try {
+        const res = await apiFetch(`/api/lots/${lotId}/divide`, 'POST', {
+            owner_a:   ownerA,
+            owner_b:   ownerB,
+            polygon_a: ptsA,
+            polygon_b: ptsB,
+        });
+        if (res.success) {
+            cancelInlineDivide(lotId);
+            await loadSurveys();
+            const survey = allSurveys.find(s => (s.lots||[]).some(l => l.id === lotId));
+            if (survey) { showSurveyDetail(survey); switchTab('surveys'); }
+            showAlert('success', 'Plot divided successfully.');
+        } else {
+            showAlert('error', res.message || 'Failed to divide.');
+        }
+    } catch(e) { showAlert('error', e.message); }
+}
+
+// Keep old names as no-ops so nothing crashes if called somewhere
+function openEditModal(lotId, lotNum, ownerName, notes) { selectLotDetail(lotId, currentLotSurvey?.id); }
+function closeEditModal() { if (currentLotId) closeLotDetail(currentLotId); }
 
 // ── Load & render all surveys ─────────────────────────────────
 async function loadSurveys() {
@@ -2066,30 +2434,31 @@ function showSurveyDetail(survey, selectedLotId = null) {
             <div class="stat-row"><span class="stat-lbl">Area/Lot</span><span class="stat-val">${Number(areaPerLot).toLocaleString()} sqm</span></div>
         </div>
         <div style="font-size:11px;font-weight:700;color:#aaa;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px">Lots</div>
+        <div id="lotListContainer">
         ${(survey.lots||[]).map(lot => {
             const isSelected = lot.id === selectedLotId;
             const areaHa = (lot.area / 10000).toFixed(4);
             return `
-            <div class="lot-list-item ${isSelected ? 'lot-selected' : ''}" id="lot-row-${lot.id}"
-                 style="${isSelected ? 'border:2px solid #1a2744;background:#f0f4ff;border-radius:8px;' : ''}">
+            <div class="lot-list-item" id="lot-row-${lot.id}"
+                 onclick="selectLotDetail(${lot.id}, ${survey.id})"
+                 style="cursor:pointer;${isSelected ? 'border:2px solid #1a2744;background:#f0f4ff;border-radius:8px;' : ''}">
                 <div style="display:flex;align-items:center;justify-content:space-between;width:100%;gap:6px">
                     <div style="display:flex;align-items:center;gap:6px;min-width:0">
                         <span class="lot-list-num">Lot ${lot.lot_number}</span>
                         <div style="min-width:0">
                             <div class="lot-list-owner">${lot.owner_name}</div>
-                            <div style="font-size:10.5px;color:#aaa">${Number(lot.area).toLocaleString()} sqm · ${areaHa} ha</div>
+                            <div style="font-size:10.5px;color:#aaa">${Number(lot.area).toLocaleString()} sqm · ${areaHa} ha${lot.land_type ? ' · ' + lot.land_type : ''}</div>
                         </div>
                     </div>
-                    <div style="display:flex;gap:4px;flex-shrink:0">
+                    <div style="display:flex;gap:4px;flex-shrink:0;align-items:center">
                         ${lot.attachment_count > 0 ? `<span style="font-size:9.5px;background:#e8edf5;color:#1a2744;border-radius:8px;padding:2px 6px"><i class="fas fa-paperclip"></i> ${lot.attachment_count}</span>` : ''}
-                        ${isAdmin ? `<button class="btn-sm btn-edit-sm" onclick="openEditModal(${lot.id},${lot.lot_number},'${escJs(lot.owner_name)}','${escJs(lot.notes||'')}')" title="Edit lot details"><i class="fas fa-pencil-alt"></i></button>` : ''}
-                        ${isAdmin ? `<button class="btn-sm" style="background:#fff3e0;color:#e65100;border:none;cursor:pointer;border-radius:4px;padding:3px 7px" onclick="openDivideLotModal(${lot.id})" title="Divide this lot"><i class="fas fa-cut"></i></button>` : ''}
-                        ${isAdmin ? `<button class="btn-sm" style="background:#e8edf5;color:#1a2744;border:none;cursor:pointer;border-radius:4px;padding:3px 7px" onclick="openEditModal(${lot.id},${lot.lot_number},'${escJs(lot.owner_name)}','${escJs(lot.notes||'')}');setTimeout(()=>document.getElementById('lotAttachDrop')?.scrollIntoView({behavior:'smooth'}),300)" title="Manage attachments"><i class="fas fa-paperclip"></i></button>` : ''}
+                        <i class="fas fa-chevron-right" style="font-size:10px;color:#ccc"></i>
                     </div>
                 </div>
-                ${isSelected && lot.notes ? `<div style="font-size:11px;color:#666;margin-top:4px;padding-top:4px;border-top:1px solid #e8edf5;font-style:italic">${lot.notes}</div>` : ''}
-            </div>`;
+            </div>
+            ${isSelected ? `<div id="lot-detail-inline-${lot.id}"></div>` : ''}`;
         }).join('')}
+        </div>
         <!-- Survey-level attachments -->
         <div class="attach-section" id="surveyAttachSection" style="margin-top:14px">
             <div class="attach-title">
@@ -2241,22 +2610,56 @@ let addLotPreviewLG  = L.layerGroup().addTo(map);
 let addLotFinalLayer = null;
 let addLotFinalCoords= null;
 let addLotSurveyId   = null;
+let addLotSurveyBoundaryLayer = null; // highlight the survey boundary while adding
+
+// ── Set the 3-state draw UI ───────────────────────────────────
+function setAddLotCtrlState(state) {
+    // state: 'idle' | 'drawing' | 'drawn'
+    document.getElementById('addLotCtrlIdle').style.display    = state === 'idle'    ? 'block' : 'none';
+    document.getElementById('addLotCtrlDrawing').style.display = state === 'drawing' ? 'grid'  : 'none';
+    document.getElementById('addLotCtrlDrawn').style.display   = state === 'drawn'   ? 'block' : 'none';
+}
 
 function openAddLotModal(surveyId) {
-    addLotSurveyId = surveyId;
-    addLotPoints   = [];
-    addLotFinalLayer = null;
-    addLotFinalCoords= null;
+    addLotSurveyId     = surveyId;
+    addLotPoints       = [];
+    addLotFinalLayer   = null;
+    addLotFinalCoords  = null;
     addLotPreviewLG.clearLayers();
+    // Remove old boundary highlight
+    if (addLotSurveyBoundaryLayer) { map.removeLayer(addLotSurveyBoundaryLayer); addLotSurveyBoundaryLayer = null; }
+
     document.getElementById('addLotSurveyId').value = surveyId;
     document.getElementById('addLotOwner').value    = '';
     document.getElementById('addLotNotes').value    = '';
-    document.getElementById('addLotDrawStatus').innerHTML = '<i class="fas fa-draw-polygon"></i> Click <strong>Draw Lot</strong> then trace on the map. Double-click to finish.';
-    document.getElementById('addLotAreaDisplay').style.display = 'none';
+    if (document.getElementById('addLotType')) document.getElementById('addLotType').value = 'agricultural';
+    document.getElementById('addLotStatus').innerHTML =
+        '<i class="fas fa-info-circle" style="color:#1a2744;margin-right:5px"></i>Click <strong>Start Drawing</strong> to trace the new lot on the map.<div id="addLotAreaDisplay" style="display:none;margin-top:4px;color:#2e7d32;font-weight:600"></div>';
     document.getElementById('addLotOverlapWarning').style.display = 'none';
-    document.getElementById('addLotDrawBtnText').textContent = 'Draw Lot on Map';
-    document.getElementById('addLotDrawBtn').style.background = '#2e7d32';
+    setAddLotCtrlState('idle');
     document.getElementById('addLotModal').style.display = 'flex';
+
+    // Highlight the survey boundary on the map so user knows where to draw
+    const survey = allSurveys.find(s => s.id === surveyId);
+    if (survey && surveyLayers[surveyId]) {
+        // Collect all lot polygons for this survey to show boundary
+        const allPts = [];
+        Object.values(surveyLayers[surveyId].lots || {}).forEach(layers => {
+            layers.forEach(layer => {
+                if (layer.getLatLngs) {
+                    const pts = layer.getLatLngs();
+                    (Array.isArray(pts[0]) ? pts[0] : pts).forEach(p => allPts.push(p));
+                }
+            });
+        });
+        if (allPts.length > 2) {
+            const lats = allPts.map(p => p.lat), lngs = allPts.map(p => p.lng);
+            const bounds = [[Math.min(...lats),Math.min(...lngs)],[Math.max(...lats),Math.max(...lngs)]];
+            addLotSurveyBoundaryLayer = L.rectangle(bounds, {
+                color: '#ff9800', weight: 2.5, fill: false, dashArray: '8,4', opacity: 0.8
+            }).addTo(map);
+        }
+    }
 }
 
 function closeAddLotModal() {
@@ -2264,41 +2667,91 @@ function closeAddLotModal() {
     addLotPoints  = [];
     addLotPreviewLG.clearLayers();
     if (addLotFinalLayer) { map.removeLayer(addLotFinalLayer); addLotFinalLayer = null; }
+    if (addLotSurveyBoundaryLayer) { map.removeLayer(addLotSurveyBoundaryLayer); addLotSurveyBoundaryLayer = null; }
     map.doubleClickZoom.enable();
     map.getContainer().style.cursor = '';
     hideFloatingBar();
     activeDrawModal = null;
+    setAddLotCtrlState('idle');
     document.getElementById('addLotModal').style.display = 'none';
 }
 
 function startAddLotDraw() {
-    if (addLotDrawing) {
-        cancelAddLotDraw();
-        return;
-    }
     addLotDrawing = true;
     addLotPoints  = [];
     if (addLotFinalLayer) { map.removeLayer(addLotFinalLayer); addLotFinalLayer = null; }
+    addLotFinalCoords = null;
     addLotPreviewLG.clearLayers();
     map.doubleClickZoom.disable();
     map.getContainer().style.cursor = 'crosshair';
     collapseModalOverlay('addLotModal');
-    showFloatingBar('Click points on map · Double-click to finish lot', '#a5d6a7');
-    document.getElementById('mapHint').innerHTML = '<i class="fas fa-draw-polygon"></i> Click to place points · Double-click to finish lot';
-    document.getElementById('mapHint').classList.remove('hide');
+    showFloatingBar('Drawing sub-lot — click points on map', '#a5d6a7');
+    setAddLotCtrlState('drawing');
+    document.getElementById('addLotOverlapWarning').style.display = 'none';
 }
 
-function cancelAddLotDraw() {
+function eraseAddLotDraw() {
+    // Clear everything and go back to idle — keep modal open
     addLotDrawing = false;
     addLotPoints  = [];
     addLotPreviewLG.clearLayers();
+    if (addLotFinalLayer) { map.removeLayer(addLotFinalLayer); addLotFinalLayer = null; }
+    addLotFinalCoords = null;
     map.doubleClickZoom.enable();
     map.getContainer().style.cursor = '';
-    document.getElementById('mapHint').classList.add('hide');
-    restoreModalOverlay('addLotModal');
     hideFloatingBar();
-    document.getElementById('addLotDrawBtnText').textContent = 'Draw Lot on Map';
-    document.getElementById('addLotDrawBtn').style.background = '#2e7d32';
+    restoreModalOverlay('addLotModal');
+    setAddLotCtrlState('idle');
+    document.getElementById('addLotOverlapWarning').style.display = 'none';
+    document.getElementById('addLotStatus').innerHTML =
+        '<i class="fas fa-info-circle" style="color:#1a2744;margin-right:5px"></i>Drawing erased. Click <strong>Start Drawing</strong> to try again.<div id="addLotAreaDisplay" style="display:none"></div>';
+}
+
+function finishAddLotDraw() {
+    // Programmatically finish drawing — same as double-click
+    if (addLotPoints.length < 3) {
+        document.getElementById('addLotStatus').innerHTML =
+            '<i class="fas fa-exclamation-circle" style="color:#e53935;margin-right:5px"></i>Need at least 3 points to form a lot.';
+        return;
+    }
+    // Trigger the finish logic directly
+    const fakeEvent = { latlng: null };
+    finishAddLotPolygon();
+}
+
+async function finishAddLotPolygon() {
+    addLotDrawing = false;
+    map.doubleClickZoom.enable();
+    map.getContainer().style.cursor = '';
+    addLotPreviewLG.clearLayers();
+
+    const latlngs = [...addLotPoints];
+    const coords  = latlngs.map(ll => [ll.lat, ll.lng]);
+
+    // Check overlap with other lots
+    const overlaps = await checkPolygonOverlap(coords);
+    if (overlaps.length > 0) {
+        const msg = overlaps.map(o => `Lot ${o.lot_number} (${o.lsn})`).join(', ');
+        document.getElementById('addLotOverlapWarning').style.display = 'block';
+        document.getElementById('addLotOverlapMsg').textContent = `Overlaps existing lot(s): ${msg}. Erase and redraw.`;
+        hideFloatingBar();
+        restoreModalOverlay('addLotModal');
+        setAddLotCtrlState('idle');
+        return;
+    }
+
+    // Draw the completed polygon
+    addLotFinalCoords = coords;
+    const area = polygonAreaSqm(latlngs);
+    addLotFinalLayer = L.polygon(latlngs, { color:'#2e7d32', fillColor:'#2e7d32', fillOpacity:0.3, weight:2.5 }).addTo(map);
+
+    hideFloatingBar();
+    restoreModalOverlay('addLotModal');
+    setAddLotCtrlState('drawn');
+
+    document.getElementById('addLotOverlapWarning').style.display = 'none';
+    document.getElementById('addLotStatus').innerHTML =
+        `<i class="fas fa-check-circle" style="color:#2e7d32;margin-right:5px"></i>Lot drawn — <strong>${Math.round(area).toLocaleString()} sqm</strong> (${(area/10000).toFixed(4)} ha). Fill in owner and save.`;
 }
 
 function undoAddLotPoint() {
@@ -2308,6 +2761,7 @@ function undoAddLotPoint() {
     if (addLotPoints.length > 0) {
         addLotPoints.forEach(p => L.circleMarker(p, { radius:4, color:'#2e7d32', fillColor:'#2e7d32', fillOpacity:1 }).addTo(addLotPreviewLG));
         if (addLotPoints.length >= 2) L.polyline(addLotPoints, { color:'#2e7d32', dashArray:'5,4' }).addTo(addLotPreviewLG);
+        if (addLotPoints.length >= 3) L.polyline([addLotPoints[addLotPoints.length-1], addLotPoints[0]], { color:'#2e7d32', dashArray:'3,4', opacity:0.5 }).addTo(addLotPreviewLG);
     }
 }
 
@@ -2365,64 +2819,48 @@ map.on('click', function(e) {
 map.on('dblclick', async function(e) {
     if (!addLotDrawing) return;
     if (addLotPoints.length > 0) addLotPoints.pop();
-    if (addLotPoints.length < 3) { alert('Need at least 3 points.'); return; }
-    L.DomEvent.stop(e);
-
-    addLotDrawing = false;
-    map.getContainer().style.cursor = '';
-    addLotPreviewLG.clearLayers();
-
-    const latlngs = [...addLotPoints];
-    const coords = latlngs.map(ll => [ll.lat, ll.lng]);
-
-    // Check overlaps BEFORE drawing the polygon
-    const overlaps = await checkPolygonOverlap(coords);
-    if (overlaps.length > 0) {
-        const overlapMsg = overlaps.map(o => `Lot ${o.lot_number} (${o.lsn})`).join(', ');
-        addLotPoints = [];
-        addLotFinalCoords = null;
-        document.getElementById('addLotDrawStatus').innerHTML = '<i class="fas fa-ban" style="color:#e53935"></i> <strong>Overlap detected!</strong> Cannot draw here — overlaps with: ' + overlapMsg + '. Please redraw in a different location.';
-        document.getElementById('addLotDrawBtnText').textContent = 'Draw Lot on Map';
-        document.getElementById('addLotDrawBtn').style.background = '#2e7d32';
-        document.getElementById('addLotAreaDisplay').style.display = 'none';
-        document.getElementById('addLotOverlapWarning').style.display = 'none';
-        document.getElementById('mapHint').classList.add('hide');
+    if (addLotPoints.length < 3) {
+        document.getElementById('addLotStatus').innerHTML =
+            '<i class="fas fa-exclamation-circle" style="color:#e53935;margin-right:5px"></i>Need at least 3 points.';
         return;
     }
-
-    // No overlap — show the polygon
-    addLotFinalCoords = coords;
-    const area = polygonAreaSqm(latlngs);
-    addLotFinalLayer = L.polygon(latlngs, { color:'#2e7d32', fillColor:'#2e7d32', fillOpacity:0.3, weight:2 }).addTo(map);
-    document.getElementById('addLotDrawBtnText').textContent = 'Redraw';
-    document.getElementById('addLotDrawBtn').style.background = '#1976d2';
-    document.getElementById('addLotAreaDisplay').textContent = `Area: ${Math.round(area).toLocaleString()} sqm (${(area/10000).toFixed(4)} ha)`;
-    document.getElementById('addLotAreaDisplay').style.display = 'block';
-    document.getElementById('addLotDrawStatus').innerHTML = '<i class="fas fa-check-circle" style="color:#2e7d32"></i> Lot drawn! Fill in owner and save.';
-    document.getElementById('addLotOverlapWarning').style.display = 'none';
-    document.getElementById('mapHint').classList.add('hide');
-    hideFloatingBar();
-    restoreModalOverlay('addLotModal');
-    map.doubleClickZoom.enable();
+    L.DomEvent.stop(e);
+    await finishAddLotPolygon();
 });
 
 async function saveAddLot() {
-    const owner = document.getElementById('addLotOwner').value.trim();
-    const notes = document.getElementById('addLotNotes').value.trim();
-    if (!owner) { alert('Please enter an owner name.'); return; }
-    if (!addLotFinalCoords) { alert('Please draw the lot on the map first.'); return; }
+    const owner    = document.getElementById('addLotOwner').value.trim();
+    const notes    = document.getElementById('addLotNotes').value.trim();
+    const landType = document.getElementById('addLotType')?.value || 'agricultural';
 
-    // Defense check: verify no overlaps before saving
-    const checkOverlaps = await checkPolygonOverlap(addLotFinalCoords);
-    if (checkOverlaps.length > 0) {
-        alert('Overlap detected! This lot overlaps with existing plots and cannot be saved.');
+    if (!owner) {
+        document.getElementById('addLotStatus').innerHTML =
+            '<i class="fas fa-exclamation-circle" style="color:#e53935;margin-right:5px"></i>Please enter an owner name.';
+        return;
+    }
+    if (!addLotFinalCoords) {
+        document.getElementById('addLotStatus').innerHTML =
+            '<i class="fas fa-exclamation-circle" style="color:#e53935;margin-right:5px"></i>Please draw the lot on the map first.';
         return;
     }
 
-    const area = polygonAreaSqm(addLotPoints);
+    // Final overlap check before saving
+    const checkOverlaps = await checkPolygonOverlap(addLotFinalCoords);
+    if (checkOverlaps.length > 0) {
+        document.getElementById('addLotOverlapWarning').style.display = 'block';
+        document.getElementById('addLotOverlapMsg').textContent = 'Still overlaps existing lots. Please erase and redraw.';
+        return;
+    }
+
+    const area = polygonAreaSqm(addLotPoints.length >= 3 ? addLotPoints : addLotFinalCoords.map(c => ({lat:c[0],lng:c[1]})));
+    const btn  = document.getElementById('addLotSaveBtn');
+    btn.disabled = true;
+    btn.textContent = 'Saving…';
+
     try {
         const res = await apiFetch(`/api/surveys/${addLotSurveyId}/add-lot`, 'POST', {
             owner_name: owner,
+            land_type:  landType,
             polygon:    addLotFinalCoords,
             area:       Math.round(area * 100) / 100,
             notes,
@@ -2430,11 +2868,18 @@ async function saveAddLot() {
         if (res.success) {
             closeAddLotModal();
             await loadSurveys();
-            showAlert('success', 'New lot added to survey.');
-            showSurveyDetail(res.survey);
-            switchTab('surveys');
+            showAlert('success', `Sub-lot added to survey with area ${Math.round(area).toLocaleString()} sqm.`);
+            const updated = allSurveys.find(s => s.id === addLotSurveyId);
+            if (updated) { showSurveyDetail(updated); switchTab('surveys'); }
+        } else {
+            showAlert('error', res.message || 'Failed to save lot.');
         }
-    } catch (e) { alert('Error: ' + e.message); }
+    } catch (e) {
+        showAlert('error', 'Error: ' + e.message);
+    } finally {
+        btn.disabled = false;
+        btn.textContent = 'Save Sub-lot';
+    }
 }
 
 // ══════════════════════════════════════════════════════════════
