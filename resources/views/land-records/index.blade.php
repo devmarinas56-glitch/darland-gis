@@ -2413,71 +2413,81 @@ function selectSurvey(id) {
 function showSurveyDetail(survey, selectedLotId = null) {
     const c = document.getElementById('surveyList');
     const areaPerLot = (survey.total_area / survey.lot_count).toFixed(2);
-    c.innerHTML = `
-        <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px">
-            <button onclick="renderSurveyList(allSurveys)" style="background:#f0f0f0;border:none;border-radius:6px;padding:4px 9px;cursor:pointer;font-size:12px"><i class="fas fa-arrow-left"></i></button>
-            <div style="font-size:13px;font-weight:700;color:#1a2744">${survey.lsn}</div>
-        </div>
-        <div class="ldc-section" style="margin-bottom:8px">
-            <div class="stat-row"><span class="stat-lbl">Owner</span><span class="stat-val">${survey.original_owner}</span></div>
-            ${survey.municipality ? `<div class="stat-row"><span class="stat-lbl">Municipality</span><span class="stat-val">${survey.municipality}</span></div>` : ''}
-            ${survey.date_registered ? `<div class="stat-row"><span class="stat-lbl">Date Registered</span><span class="stat-val">${survey.date_registered}</span></div>` : ''}
-            <div class="stat-row"><span class="stat-lbl">Total Area</span><span class="stat-val">${Number(survey.total_area).toLocaleString()} sqm</span></div>
-            <div class="stat-row"><span class="stat-lbl">Hectares</span><span class="stat-val">${(survey.total_area/10000).toFixed(4)} ha</span></div>
-            <div class="stat-row"><span class="stat-lbl">Lots</span><span class="stat-val">${survey.lot_count}</span></div>
-            <div class="stat-row"><span class="stat-lbl">Area/Lot</span><span class="stat-val">${Number(areaPerLot).toLocaleString()} sqm</span></div>
-        </div>
-        <div style="font-size:11px;font-weight:700;color:#aaa;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px">Lots</div>
-        <div id="lotListContainer">
-        ${(survey.lots||[]).map(lot => {
-            const isSelected = lot.id === selectedLotId;
-            const areaHa = (lot.area / 10000).toFixed(4);
-            return `
-            <div class="lot-list-item" id="lot-row-${lot.id}"
-                 onclick="selectLotDetail(${lot.id}, ${survey.id})"
-                 style="cursor:pointer;${isSelected ? 'border:2px solid #1a2744;background:#f0f4ff;border-radius:8px;' : ''}">
-                <div style="display:flex;align-items:center;justify-content:space-between;width:100%;gap:6px">
-                    <div style="display:flex;align-items:center;gap:6px;min-width:0">
-                        <span class="lot-list-num">Lot ${lot.lot_number}</span>
-                        <div style="min-width:0">
-                            <div class="lot-list-owner">${lot.owner_name}</div>
-                            <div style="font-size:10.5px;color:#aaa">${Number(lot.area).toLocaleString()} sqm · ${areaHa} ha${lot.land_type ? ' · ' + lot.land_type : ''}</div>
-                        </div>
-                    </div>
-                    <div style="display:flex;gap:4px;flex-shrink:0;align-items:center">
-                        ${lot.attachment_count > 0 ? `<span style="font-size:9.5px;background:#e8edf5;color:#1a2744;border-radius:8px;padding:2px 6px"><i class="fas fa-paperclip"></i> ${lot.attachment_count}</span>` : ''}
-                        <i class="fas fa-chevron-right" style="font-size:10px;color:#ccc"></i>
-                    </div>
-                </div>
-            </div>
-            ${isSelected ? `<div id="lot-detail-inline-${lot.id}"></div>` : ''}`;
-        }).join('')}
-        </div>
-        <!-- Survey-level attachments -->
-        <div class="attach-section" id="surveyAttachSection" style="margin-top:14px">
-            <div class="attach-title">
-                <i class="fas fa-paperclip"></i> Survey Documents &amp; Photos
-                <span class="attach-count" id="surveyAttachCount">…</span>
-            </div>
-            <div class="attach-list" id="surveyAttachList"><div class="attach-uploading">Loading…</div></div>
-            ${isAdmin ? `
-            <div class="attach-drop" id="surveyAttachDrop"
-                 onclick="document.getElementById('surveyAttachInput').click()"
-                 ondragover="event.preventDefault();this.classList.add('dragover')"
-                 ondragleave="this.classList.remove('dragover')"
-                 ondrop="handleSurveyAttachDrop(event)">
-                <div class="attach-drop-text"><i class="fas fa-cloud-upload-alt" style="margin-right:5px"></i>Click or drag to attach — photos, PDFs, Word, Excel</div>
-            </div>
-            <input type="file" id="surveyAttachInput" multiple style="display:none"
-                   accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.gif,.webp,.bmp"
-                   onchange="uploadSurveyAttachments(this.files)">
-            ` : ''}
-        </div>
-        ${isAdmin ? `<button class="btn-primary" style="margin-top:10px;width:100%" onclick="openEditSurveyModal(${survey.id},'${escJs(survey.lsn)}','${escJs(survey.original_owner)}','${escJs(survey.municipality||'')}','${escJs(survey.date_registered||'')}','${escJs(survey.notes||'')}')"><i class="fas fa-edit"></i> Edit Survey Info</button>` : ''}
-        ${isAdmin ? `<button class="btn-primary" style="margin-top:8px;width:100%;background:#2e7d32" onclick="openAddLotModal(${survey.id})"><i class="fas fa-plus-circle"></i> Add Lot to Survey</button>` : ''}
-        ${isAdmin ? `<button class="btn-secondary" style="margin-top:8px" onclick="deleteSurvey(${survey.id},'${escJs(survey.lsn)}')"><i class="fas fa-trash" style="color:#e53935"></i> Delete Survey</button>` : ''}
-    `;
-    // Load survey attachments after rendering
+
+    // Build lot rows without nested backticks
+    const lotRows = (survey.lots||[]).map(function(lot) {
+        const isSelected = lot.id === selectedLotId;
+        const areaHa = (lot.area / 10000).toFixed(4);
+        const ltTag  = lot.land_type ? ' \u00b7 ' + lot.land_type : '';
+        const attBadge = lot.attachment_count > 0
+            ? '<span style="font-size:9.5px;background:#e8edf5;color:#1a2744;border-radius:8px;padding:2px 6px"><i class="fas fa-paperclip"></i> ' + lot.attachment_count + '</span>'
+            : '';
+        const selStyle = isSelected ? 'border:2px solid #1a2744;background:#f0f4ff;border-radius:8px;' : '';
+        const inlineContainer = isSelected ? '<div id="lot-detail-inline-' + lot.id + '"></div>' : '';
+        return '<div class="lot-list-item" id="lot-row-' + lot.id + '" onclick="selectLotDetail(' + lot.id + ',' + survey.id + ')" style="cursor:pointer;' + selStyle + '">' +
+            '<div style="display:flex;align-items:center;justify-content:space-between;width:100%;gap:6px">' +
+            '<div style="display:flex;align-items:center;gap:6px;min-width:0">' +
+            '<span class="lot-list-num">Lot ' + lot.lot_number + '</span>' +
+            '<div style="min-width:0">' +
+            '<div class="lot-list-owner">' + lot.owner_name + '</div>' +
+            '<div style="font-size:10.5px;color:#aaa">' + Number(lot.area).toLocaleString() + ' sqm \u00b7 ' + areaHa + ' ha' + ltTag + '</div>' +
+            '</div></div>' +
+            '<div style="display:flex;gap:4px;flex-shrink:0;align-items:center">' + attBadge +
+            '<i class="fas fa-chevron-right" style="font-size:10px;color:#ccc"></i>' +
+            '</div></div></div>' + inlineContainer;
+    }).join('');
+
+    // Survey-level attach drop (admin only)
+    const attachAdmin = isAdmin
+        ? '<div class="attach-drop" id="surveyAttachDrop"' +
+          ' onclick="document.getElementById(\'surveyAttachInput\').click()"' +
+          ' ondragover="event.preventDefault();this.classList.add(\'dragover\')"' +
+          ' ondragleave="this.classList.remove(\'dragover\')"' +
+          ' ondrop="handleSurveyAttachDrop(event)">' +
+          '<div class="attach-drop-text"><i class="fas fa-cloud-upload-alt" style="margin-right:5px"></i>Click or drag to attach \u2014 photos, PDFs, Word, Excel</div>' +
+          '</div>' +
+          '<input type="file" id="surveyAttachInput" multiple style="display:none"' +
+          ' accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.gif,.webp,.bmp"' +
+          ' onchange="uploadSurveyAttachments(this.files)">'
+        : '';
+
+    const muniRow  = survey.municipality ? '<div class="stat-row"><span class="stat-lbl">Municipality</span><span class="stat-val">' + survey.municipality + '</span></div>' : '';
+    const dateRow  = survey.date_registered ? '<div class="stat-row"><span class="stat-lbl">Date Registered</span><span class="stat-val">' + survey.date_registered + '</span></div>' : '';
+
+    const editBtn  = isAdmin
+        ? '<button class="btn-primary" style="margin-top:10px;width:100%"' +
+          ' onclick="openEditSurveyModal(' + survey.id + ',\'' + escJs(survey.lsn) + '\',\'' + escJs(survey.original_owner) + '\',\'' + escJs(survey.municipality||'') + '\',\'' + escJs(survey.date_registered||'') + '\',\'' + escJs(survey.notes||'') + '\')">' +
+          '<i class="fas fa-edit"></i> Edit Survey Info</button>'
+        : '';
+    const addBtn   = isAdmin
+        ? '<button class="btn-primary" style="margin-top:8px;width:100%;background:#2e7d32" onclick="openAddLotModal(' + survey.id + ')"><i class="fas fa-plus-circle"></i> Add Lot to Survey</button>'
+        : '';
+    const delBtn   = isAdmin
+        ? '<button class="btn-secondary" style="margin-top:8px" onclick="deleteSurvey(' + survey.id + ',\'' + escJs(survey.lsn) + '\')"><i class="fas fa-trash" style="color:#e53935"></i> Delete Survey</button>'
+        : '';
+
+    c.innerHTML =
+        '<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px">' +
+        '<button onclick="renderSurveyList(allSurveys)" style="background:#f0f0f0;border:none;border-radius:6px;padding:4px 9px;cursor:pointer;font-size:12px"><i class="fas fa-arrow-left"></i></button>' +
+        '<div style="font-size:13px;font-weight:700;color:#1a2744">' + survey.lsn + '</div>' +
+        '</div>' +
+        '<div class="ldc-section" style="margin-bottom:8px">' +
+        '<div class="stat-row"><span class="stat-lbl">Owner</span><span class="stat-val">' + survey.original_owner + '</span></div>' +
+        muniRow + dateRow +
+        '<div class="stat-row"><span class="stat-lbl">Total Area</span><span class="stat-val">' + Number(survey.total_area).toLocaleString() + ' sqm</span></div>' +
+        '<div class="stat-row"><span class="stat-lbl">Hectares</span><span class="stat-val">' + (survey.total_area/10000).toFixed(4) + ' ha</span></div>' +
+        '<div class="stat-row"><span class="stat-lbl">Lots</span><span class="stat-val">' + survey.lot_count + '</span></div>' +
+        '<div class="stat-row"><span class="stat-lbl">Area/Lot</span><span class="stat-val">' + Number(areaPerLot).toLocaleString() + ' sqm</span></div>' +
+        '</div>' +
+        '<div style="font-size:11px;font-weight:700;color:#aaa;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px">Lots</div>' +
+        '<div id="lotListContainer">' + lotRows + '</div>' +
+        '<div class="attach-section" id="surveyAttachSection" style="margin-top:14px">' +
+        '<div class="attach-title"><i class="fas fa-paperclip"></i> Survey Documents &amp; Photos <span class="attach-count" id="surveyAttachCount">\u2026</span></div>' +
+        '<div class="attach-list" id="surveyAttachList"><div class="attach-uploading">Loading\u2026</div></div>' +
+        attachAdmin +
+        '</div>' +
+        editBtn + addBtn + delBtn;
+
     loadSurveyAttachments(survey.id);
 }
 
@@ -2489,28 +2499,31 @@ async function deleteSurvey(id, lsn) {
 
 function renderStats(surveys) {
     const total     = surveys.length;
-    const totalLots = surveys.reduce((s,v) => s+v.lot_count, 0);
-    const totalArea = surveys.reduce((s,v) => s+parseFloat(v.total_area), 0);
-    document.getElementById('statsPanel').innerHTML = `
-        <div class="stat-highlight">
-            <div><div class="stat-highlight-lbl">Total Surveys</div><div class="stat-highlight-val">${total}</div></div>
-            <div style="text-align:right"><div class="stat-highlight-lbl">Total Lots</div><div class="stat-highlight-val">${totalLots.toLocaleString()}</div></div>
-        </div>
-        <div class="ldc-section">
-            <div class="ldc-section-title"><i class="fas fa-ruler-combined"></i> Area</div>
-            <div class="stat-row"><span class="stat-lbl">Total (sqm)</span><span class="stat-val">${Math.round(totalArea).toLocaleString()}</span></div>
-            <div class="stat-row"><span class="stat-lbl">Total (ha)</span><span class="stat-val">${(totalArea/10000).toFixed(4)}</span></div>
-            <div class="stat-row"><span class="stat-lbl">Avg lots/survey</span><span class="stat-val">${total>0?(totalLots/total).toFixed(1):0}</span></div>
-            <div class="stat-row"><span class="stat-lbl">Avg area/lot</span><span class="stat-val">${total>0?Math.round(totalArea/(totalLots||1)).toLocaleString():0} sqm</span></div>
-        </div>
-        <div class="ldc-section">
-            <div class="ldc-section-title"><i class="fas fa-list"></i> Per Survey</div>
-            ${surveys.map(s=>`
-            <div class="stat-row" style="cursor:pointer" onclick="selectSurvey(${s.id});switchTab('surveys')">
-                <span class="stat-lbl">${s.lsn}</span>
-                <span class="stat-val">${s.lot_count} lots · ${(s.total_area/10000).toFixed(2)}ha</span>
-            </div>`).join('')}
-        </div>`;
+    const totalLots = surveys.reduce(function(s,v){ return s+v.lot_count; }, 0);
+    const totalArea = surveys.reduce(function(s,v){ return s+parseFloat(v.total_area); }, 0);
+    const perSurvey = surveys.map(function(s) {
+        return '<div class="stat-row" style="cursor:pointer" onclick="selectSurvey(' + s.id + ');switchTab(\'surveys\')">' +
+               '<span class="stat-lbl">' + s.lsn + '</span>' +
+               '<span class="stat-val">' + s.lot_count + ' lots \u00b7 ' + (s.total_area/10000).toFixed(2) + 'ha</span>' +
+               '</div>';
+    }).join('');
+
+    document.getElementById('statsPanel').innerHTML =
+        '<div class="stat-highlight">' +
+        '<div><div class="stat-highlight-lbl">Total Surveys</div><div class="stat-highlight-val">' + total + '</div></div>' +
+        '<div style="text-align:right"><div class="stat-highlight-lbl">Total Lots</div><div class="stat-highlight-val">' + totalLots.toLocaleString() + '</div></div>' +
+        '</div>' +
+        '<div class="ldc-section">' +
+        '<div class="ldc-section-title"><i class="fas fa-ruler-combined"></i> Area</div>' +
+        '<div class="stat-row"><span class="stat-lbl">Total (sqm)</span><span class="stat-val">' + Math.round(totalArea).toLocaleString() + '</span></div>' +
+        '<div class="stat-row"><span class="stat-lbl">Total (ha)</span><span class="stat-val">' + (totalArea/10000).toFixed(4) + '</span></div>' +
+        '<div class="stat-row"><span class="stat-lbl">Avg lots/survey</span><span class="stat-val">' + (total>0?(totalLots/total).toFixed(1):0) + '</span></div>' +
+        '<div class="stat-row"><span class="stat-lbl">Avg area/lot</span><span class="stat-val">' + (total>0?Math.round(totalArea/(totalLots||1)).toLocaleString():0) + ' sqm</span></div>' +
+        '</div>' +
+        '<div class="ldc-section">' +
+        '<div class="ldc-section-title"><i class="fas fa-list"></i> Per Survey</div>' +
+        perSurvey +
+        '</div>';
 }
 
 function switchTab(name) {
