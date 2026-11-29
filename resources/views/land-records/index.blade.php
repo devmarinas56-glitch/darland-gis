@@ -3090,30 +3090,38 @@ function renderAttachList(listEl, countEl, attachments) {
         listEl.innerHTML = '<div style="font-size:11.5px;color:#bbb;padding:6px 2px">No attachments yet.</div>';
         return;
     }
-    listEl.innerHTML = attachments.map(a => {
+    listEl.innerHTML = attachments.map(function(a) {
         const isImg = a.mime_type && a.mime_type.startsWith('image/');
         const imgPreview = isImg
-            ? `<a href="/api/attachments/${a.id}/download" target="_blank" style="display:block;margin-bottom:4px">
-                 <img src="/api/attachments/${a.id}/download" alt="${escJs(a.name)}"
-                      style="max-width:100%;max-height:120px;border-radius:6px;border:1px solid #e0e0e0;cursor:pointer"
-                      onerror="this.style.display='none'">
-               </a>`
+            ? '<a href="/api/attachments/' + a.id + '/download" target="_blank" style="display:block;margin-bottom:4px">' +
+              '<img src="/api/attachments/' + a.id + '/download" alt="' + escJs(a.name) + '"' +
+              ' style="max-width:100%;max-height:120px;border-radius:6px;border:1px solid #e0e0e0;cursor:pointer"' +
+              ' onerror="this.style.display=\'none\'"></a>'
             : '';
-        return `
-        <div class="attach-item" id="att-${a.id}" style="${a.needs_correction ? 'border-left:3px solid #e53935;background:#fff8f8' : ''}">
-            ${imgPreview}
-            <div style="display:flex;align-items:center;gap:7px;width:100%">
-                <i class="fas ${attachIcon(a.file_type)} attach-icon ${a.file_type}" style="flex-shrink:0"></i>
-                <div style="flex:1;min-width:0">
-                    <div class="attach-name" title="${escJs(a.name)}" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${a.name}</div>
-                    ${a.remarks ? `<div style="font-size:10.5px;color:${a.needs_correction?'#e53935':'#888'};font-style:italic"><i class="fas fa-${a.needs_correction?'exclamation-triangle':'comment'}" style="margin-right:3px"></i>${a.remarks}</div>` : ''}
-                </div>
-                <span class="attach-meta" style="flex-shrink:0">${a.size_label}</span>
-                <a href="/api/attachments/${a.id}/download" target="_blank" class="attach-btn" title="Download/View"><i class="fas fa-${isImg?'eye':'download'}"></i></a>
-                ${isAdmin ? `<button class="attach-btn" title="Add remark" onclick="editAttachRemark(${a.id},'${escJs(a.remarks||'')}',${a.needs_correction})"><i class="fas fa-comment${a.remarks?'-dots':''}"></i></button>` : ''}
-                ${isAdmin ? `<button class="attach-btn del" title="Delete" onclick="deleteAttachment(${a.id})"><i class="fas fa-times"></i></button>` : ''}
-            </div>
-        </div>`;
+        const remarksHtml = a.remarks
+            ? '<div style="font-size:10.5px;color:' + (a.needs_correction ? '#e53935' : '#888') + ';font-style:italic">' +
+              '<i class="fas fa-' + (a.needs_correction ? 'exclamation-triangle' : 'comment') + '" style="margin-right:3px"></i>' +
+              a.remarks + '</div>'
+            : '';
+        const remarkBtn = isAdmin
+            ? '<button class="attach-btn" title="Add remark" onclick="editAttachRemark(' + a.id + ',\'' + escJs(a.remarks||'') + '\',' + a.needs_correction + ')"><i class="fas fa-comment' + (a.remarks ? '-dots' : '') + '"></i></button>'
+            : '';
+        const delBtn = isAdmin
+            ? '<button class="attach-btn del" title="Delete" onclick="deleteAttachment(' + a.id + ')"><i class="fas fa-times"></i></button>'
+            : '';
+        const borderStyle = a.needs_correction ? 'border-left:3px solid #e53935;background:#fff8f8' : '';
+        return '<div class="attach-item" id="att-' + a.id + '" style="' + borderStyle + '">' +
+            imgPreview +
+            '<div style="display:flex;align-items:center;gap:7px;width:100%">' +
+            '<i class="fas ' + attachIcon(a.file_type) + ' attach-icon ' + a.file_type + '" style="flex-shrink:0"></i>' +
+            '<div style="flex:1;min-width:0">' +
+            '<div class="attach-name" title="' + escJs(a.name) + '" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + a.name + '</div>' +
+            remarksHtml +
+            '</div>' +
+            '<span class="attach-meta" style="flex-shrink:0">' + a.size_label + '</span>' +
+            '<a href="/api/attachments/' + a.id + '/download" target="_blank" class="attach-btn" title="Download/View"><i class="fas fa-' + (isImg ? 'eye' : 'download') + '"></i></a>' +
+            remarkBtn + delBtn +
+            '</div></div>';
     }).join('');
 }
 
@@ -3249,13 +3257,16 @@ function addCustomPinToMap(pin) {
             popupAnchor: [0, -22],
         })
     });
-    marker.bindPopup(`
-        <div class="muni-popup-name"><i class="fas fa-map-pin" style="color:${pinColor};font-size:11px;margin-right:4px"></i>${pin.name}</div>
-        <div class="muni-popup-type">${typeLabel} · ${pin.municipality}</div>
-        <div style="font-size:11px;color:#888;margin-top:3px">Pangasinan</div>
-        <div style="font-size:11px;color:#aaa;margin-top:2px">Lat: ${pin.lat.toFixed(5)}, Lng: ${pin.lng.toFixed(5)}</div>
-        ${isAdmin ? `<button onclick="deleteCustomPin('${pin.id}')" style="margin-top:8px;width:100%;padding:5px;background:#ffebee;color:#e53935;border:1px solid #ffcdd2;border-radius:5px;font-size:11.5px;cursor:pointer;font-weight:600"><i class='fas fa-trash'></i> Remove Pin</button>` : ''}
-    `);
+    const delBtn = isAdmin
+        ? '<button onclick="deleteCustomPin(\'' + pin.id + '\')" style="margin-top:8px;width:100%;padding:5px;background:#ffebee;color:#e53935;border:1px solid #ffcdd2;border-radius:5px;font-size:11.5px;cursor:pointer;font-weight:600"><i class=\'fas fa-trash\'></i> Remove Pin</button>'
+        : '';
+    marker.bindPopup(
+        '<div class="muni-popup-name"><i class="fas fa-map-pin" style="color:' + pinColor + ';font-size:11px;margin-right:4px"></i>' + pin.name + '</div>' +
+        '<div class="muni-popup-type">' + typeLabel + ' \u00b7 ' + pin.municipality + '</div>' +
+        '<div style="font-size:11px;color:#888;margin-top:3px">Pangasinan</div>' +
+        '<div style="font-size:11px;color:#aaa;margin-top:2px">Lat: ' + pin.lat.toFixed(5) + ', Lng: ' + pin.lng.toFixed(5) + '</div>' +
+        delBtn
+    );
     marker.addTo(customPinsLayer);
     customPinMarkers.push({ ...pin, marker });
 }
@@ -3468,26 +3479,35 @@ function renderProvinceList(query = '') {
         return;
     }
 
-    container.innerHTML = provinceNames.map(prov => {
+    container.innerHTML = provinceNames.map(function(prov) {
         const items = groups[prov];
         const total = items.length;
-        return `
-        <div class="province-group" id="pgroup-${prov.replace(/\s/g,'_')}">
-            <div class="province-group-header" onclick="toggleProvinceGroup(this)">
-                <span><i class="fas fa-map" style="margin-right:6px;font-size:10px"></i>${prov}</span>
-                <span class="pg-count">${total}</span>
-                <i class="fas fa-chevron-down pg-arrow" style="margin-left:6px"></i>
-            </div>
-            <div class="province-group-items">
-                ${items.map(item => `
-                <div class="province-item" onclick="flyToPin(${item.lat}, ${item.lng}, '${escJs(item.name)}')">
-                    <i class="fas ${item.isCustom ? 'fa-map-pin' : 'fa-map-marker-alt'} pi-icon" style="color:${item.type==='Barangay'?'#e53935':item.pinType==='other'?'#ff9800':item.type==='City'?'#2e7d32':'#1a2744'}"></i>
-                    <span class="pi-name">${item.name}${item.municipality && item.type==='Barangay' ? `<span style="font-size:10px;color:#aaa;display:block;margin-top:1px">${item.municipality}</span>` : ''}</span>
-                    <span class="pi-badge ${item.pinType==='other'?'other':item.type.toLowerCase()}">${item.pinType==='other'?'Other':item.type}</span>
-                    ${item.isCustom && isAdmin ? `<button class="pi-del" onclick="event.stopPropagation();deleteCustomPin('${item.id}')" title="Remove pin"><i class="fas fa-times"></i></button>` : ''}
-                </div>`).join('')}
-            </div>
-        </div>`;
+        const itemsHtml = items.map(function(item) {
+            const pinColor = item.type === 'Barangay' ? '#e53935' : item.pinType === 'other' ? '#ff9800' : item.type === 'City' ? '#2e7d32' : '#1a2744';
+            const iconCls  = item.isCustom ? 'fa-map-pin' : 'fa-map-marker-alt';
+            const badgeCls = item.pinType === 'other' ? 'other' : item.type.toLowerCase();
+            const badgeTxt = item.pinType === 'other' ? 'Other' : item.type;
+            const muniSub  = (item.municipality && item.type === 'Barangay')
+                ? '<span style="font-size:10px;color:#aaa;display:block;margin-top:1px">' + item.municipality + '</span>'
+                : '';
+            const delBtn = (item.isCustom && isAdmin)
+                ? '<button class="pi-del" onclick="event.stopPropagation();deleteCustomPin(\'' + item.id + '\')" title="Remove pin"><i class="fas fa-times"></i></button>'
+                : '';
+            return '<div class="province-item" onclick="flyToPin(' + item.lat + ',' + item.lng + ',\'' + escJs(item.name) + '\')">' +
+                '<i class="fas ' + iconCls + ' pi-icon" style="color:' + pinColor + '"></i>' +
+                '<span class="pi-name">' + item.name + muniSub + '</span>' +
+                '<span class="pi-badge ' + badgeCls + '">' + badgeTxt + '</span>' +
+                delBtn + '</div>';
+        }).join('');
+        const pgId = 'pgroup-' + prov.replace(/\s/g, '_');
+        return '<div class="province-group" id="' + pgId + '">' +
+            '<div class="province-group-header" onclick="toggleProvinceGroup(this)">' +
+            '<span><i class="fas fa-map" style="margin-right:6px;font-size:10px"></i>' + prov + '</span>' +
+            '<span class="pg-count">' + total + '</span>' +
+            '<i class="fas fa-chevron-down pg-arrow" style="margin-left:6px"></i>' +
+            '</div>' +
+            '<div class="province-group-items">' + itemsHtml + '</div>' +
+            '</div>';
     }).join('');
 }
 
