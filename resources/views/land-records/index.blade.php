@@ -2049,33 +2049,34 @@ function showLotDetailPanel(lot, container) {
     const ltColor = { agricultural:'#2e7d32', residential:'#1565c0', commercial:'#e65100', industrial:'#6a1b9a', government:'#00838f', other:'#555' };
     const ltBg    = { agricultural:'#e8f5e9', residential:'#e3f2fd', commercial:'#fff3e0', industrial:'#f3e5f5', government:'#e0f7fa', other:'#f5f5f5' };
     const lt      = lot.land_type || 'agricultural';
+    const ltLabel = lt.charAt(0).toUpperCase() + lt.slice(1);
+    const attTxt  = (lot.attachment_count || 0) + ' file' + (lot.attachment_count !== 1 ? 's' : '');
+    const notesRow = lot.notes
+        ? '<div class="lot-detail-row"><span class="lot-detail-label">Notes</span><span class="lot-detail-val" style="font-size:11.5px;font-style:italic">' + lot.notes + '</span></div>'
+        : '';
+    const actionBar = isAdmin
+        ? '<div class="lot-action-bar" style="margin-top:10px">' +
+          '<button class="lot-action-btn lat-edit"   onclick="showLotEditForm(' + lot.id + ')"><i class="fas fa-pencil-alt"></i> Edit</button>' +
+          '<button class="lot-action-btn lat-attach" onclick="showLotAttachPanel(' + lot.id + ')"><i class="fas fa-paperclip"></i> Attach</button>' +
+          '<button class="lot-action-btn lat-divide" onclick="startInlineDivide(' + lot.id + ')"><i class="fas fa-cut"></i> Divide</button>' +
+          '</div>'
+        : '';
 
-    container.innerHTML = `
-    <div class="lot-detail-panel">
-        <div class="lot-detail-title">
-            <span><i class="fas fa-draw-polygon" style="margin-right:5px;color:#1a2744"></i>Lot ${lot.lot_number} Details</span>
-            <button onclick="closeLotDetail(${lot.id})" style="background:none;border:none;color:#bbb;cursor:pointer;font-size:13px;padding:2px 4px"><i class="fas fa-times"></i></button>
-        </div>
-        <div class="lot-detail-row"><span class="lot-detail-label">Owner</span><span class="lot-detail-val">${lot.owner_name}</span></div>
-        <div class="lot-detail-row"><span class="lot-detail-label">Area</span><span class="lot-detail-val">${Number(lot.area).toLocaleString()} sqm · ${areaHa} ha</span></div>
-        <div class="lot-detail-row"><span class="lot-detail-label">Land Type</span><span class="lot-detail-val"><span style="padding:2px 8px;border-radius:6px;font-size:11px;font-weight:600;background:${ltBg[lt]||'#f5f5f5'};color:${ltColor[lt]||'#555'}">${lt.charAt(0).toUpperCase()+lt.slice(1)}</span></span></div>
-        ${lot.notes ? `<div class="lot-detail-row"><span class="lot-detail-label">Notes</span><span class="lot-detail-val" style="font-size:11.5px;font-style:italic">${lot.notes}</span></div>` : ''}
-        <div class="lot-detail-row"><span class="lot-detail-label">Attachments</span><span class="lot-detail-val">${lot.attachment_count || 0} file${lot.attachment_count!==1?'s':''}</span></div>
+    container.innerHTML =
+        '<div class="lot-detail-panel">' +
+        '<div class="lot-detail-title">' +
+        '<span><i class="fas fa-draw-polygon" style="margin-right:5px;color:#1a2744"></i>Lot ' + lot.lot_number + ' Details</span>' +
+        '<button onclick="closeLotDetail(' + lot.id + ')" style="background:none;border:none;color:#bbb;cursor:pointer;font-size:13px;padding:2px 4px"><i class="fas fa-times"></i></button>' +
+        '</div>' +
+        '<div class="lot-detail-row"><span class="lot-detail-label">Owner</span><span class="lot-detail-val">' + lot.owner_name + '</span></div>' +
+        '<div class="lot-detail-row"><span class="lot-detail-label">Area</span><span class="lot-detail-val">' + Number(lot.area).toLocaleString() + ' sqm \u00b7 ' + areaHa + ' ha</span></div>' +
+        '<div class="lot-detail-row"><span class="lot-detail-label">Land Type</span><span class="lot-detail-val"><span style="padding:2px 8px;border-radius:6px;font-size:11px;font-weight:600;background:' + (ltBg[lt]||'#f5f5f5') + ';color:' + (ltColor[lt]||'#555') + '">' + ltLabel + '</span></span></div>' +
+        notesRow +
+        '<div class="lot-detail-row"><span class="lot-detail-label">Attachments</span><span class="lot-detail-val">' + attTxt + '</span></div>' +
+        actionBar +
+        '<div id="lot-subpanel-' + lot.id + '"></div>' +
+        '</div>';
 
-        <!-- Action bar -->
-        ${isAdmin ? `
-        <div class="lot-action-bar" style="margin-top:10px">
-            <button class="lot-action-btn lat-edit"   onclick="showLotEditForm(${lot.id})"><i class="fas fa-pencil-alt"></i> Edit</button>
-            <button class="lot-action-btn lat-attach" onclick="showLotAttachPanel(${lot.id})"><i class="fas fa-paperclip"></i> Attach</button>
-            <button class="lot-action-btn lat-divide" onclick="startInlineDivide(${lot.id})"><i class="fas fa-cut"></i> Divide</button>
-        </div>
-        ` : ''}
-
-        <!-- Sub-panels rendered here -->
-        <div id="lot-subpanel-${lot.id}"></div>
-    </div>`;
-
-    // Load attachments count
     loadLotAttachments(lot.id);
 }
 
@@ -2100,35 +2101,34 @@ function closeLotDetail(lotId) {
 }
 
 // ── Edit Plot inline form ─────────────────────────────────────
+function buildLandTypeOptions(currentType) {
+    const types = ['agricultural','residential','commercial','industrial','government','other'];
+    return types.map(function(t) {
+        const sel = (currentType || 'agricultural') === t ? 'selected' : '';
+        const lbl = t.charAt(0).toUpperCase() + t.slice(1);
+        return '<option value="' + t + '" ' + sel + '>' + lbl + '</option>';
+    }).join('');
+}
+
 function showLotEditForm(lotId) {
     const survey = currentLotSurvey;
     const lot    = (survey?.lots||[]).find(l => l.id === lotId);
     if (!lot) return;
-    const sub = document.getElementById(`lot-subpanel-${lotId}`);
-    sub.innerHTML = `
-    <div class="lot-edit-form" style="margin-top:8px">
-        <div style="font-size:12px;font-weight:700;color:#1a2744;margin-bottom:8px"><i class="fas fa-pencil-alt" style="margin-right:5px"></i>Edit Plot Info</div>
-        <div class="form-row">
-            <label class="form-label">Owner Name <span style="color:#e53935">*</span></label>
-            <input type="text" id="lot-edit-owner-${lotId}" class="form-input" value="${escJs(lot.owner_name)}" placeholder="Owner name">
-        </div>
-        <div class="form-row">
-            <label class="form-label">Land Type</label>
-            <select id="lot-edit-type-${lotId}" class="form-input" style="font-size:12px;padding:6px 8px">
-                ${['agricultural','residential','commercial','industrial','government','other'].map(t =>
-                    `<option value="${t}" ${(lot.land_type||'agricultural')===t?'selected':''}>${t.charAt(0).toUpperCase()+t.slice(1)}</option>`
-                ).join('')}
-            </select>
-        </div>
-        <div class="form-row">
-            <label class="form-label">Notes</label>
-            <input type="text" id="lot-edit-notes-${lotId}" class="form-input" value="${escJs(lot.notes||'')}" placeholder="Optional">
-        </div>
-        <div style="display:flex;gap:8px;margin-top:8px">
-            <button onclick="document.getElementById('lot-subpanel-${lotId}').innerHTML=''" style="flex:1;padding:7px;background:#f5f5f5;color:#555;border:none;border-radius:7px;cursor:pointer;font-size:12px">Cancel</button>
-            <button onclick="saveLotInlineEdit(${lotId})" style="flex:1;padding:7px;background:#1a2744;color:white;border:none;border-radius:7px;cursor:pointer;font-size:12px;font-weight:700">Save</button>
-        </div>
-    </div>`;
+    const sub = document.getElementById('lot-subpanel-' + lotId);
+    const opts = buildLandTypeOptions(lot.land_type);
+    sub.innerHTML =
+        '<div class="lot-edit-form" style="margin-top:8px">' +
+        '<div style="font-size:12px;font-weight:700;color:#1a2744;margin-bottom:8px"><i class="fas fa-pencil-alt" style="margin-right:5px"></i>Edit Plot Info</div>' +
+        '<div class="form-row"><label class="form-label">Owner Name <span style="color:#e53935">*</span></label>' +
+        '<input type="text" id="lot-edit-owner-' + lotId + '" class="form-input" value="' + escJs(lot.owner_name) + '" placeholder="Owner name"></div>' +
+        '<div class="form-row"><label class="form-label">Land Type</label>' +
+        '<select id="lot-edit-type-' + lotId + '" class="form-input" style="font-size:12px;padding:6px 8px">' + opts + '</select></div>' +
+        '<div class="form-row"><label class="form-label">Notes</label>' +
+        '<input type="text" id="lot-edit-notes-' + lotId + '" class="form-input" value="' + escJs(lot.notes || '') + '" placeholder="Optional"></div>' +
+        '<div style="display:flex;gap:8px;margin-top:8px">' +
+        '<button onclick="document.getElementById(\'lot-subpanel-' + lotId + '\').innerHTML=\'\'" style="flex:1;padding:7px;background:#f5f5f5;color:#555;border:none;border-radius:7px;cursor:pointer;font-size:12px">Cancel</button>' +
+        '<button onclick="saveLotInlineEdit(' + lotId + ')" style="flex:1;padding:7px;background:#1a2744;color:white;border:none;border-radius:7px;cursor:pointer;font-size:12px;font-weight:700">Save</button>' +
+        '</div></div>';
 }
 
 async function saveLotInlineEdit(lotId) {
@@ -2153,24 +2153,23 @@ async function saveLotInlineEdit(lotId) {
 
 // ── Attachment panel inline ───────────────────────────────────
 function showLotAttachPanel(lotId) {
-    const sub = document.getElementById(`lot-subpanel-${lotId}`);
-    sub.innerHTML = `
-    <div class="lot-edit-form" style="margin-top:8px">
-        <div style="font-size:12px;font-weight:700;color:#2e7d32;margin-bottom:8px"><i class="fas fa-paperclip" style="margin-right:5px"></i>Attachments</div>
-        <div class="attach-list" id="lotAttachList"></div>
-        <div class="attach-drop" id="lotAttachDrop" style="margin-top:8px"
-             onclick="document.getElementById('lotAttachInput').click()"
-             ondragover="event.preventDefault();this.classList.add('dragover')"
-             ondragleave="this.classList.remove('dragover')"
-             ondrop="handleLotAttachDrop(event)">
-            <div class="attach-drop-text"><i class="fas fa-cloud-upload-alt" style="margin-right:5px"></i>Click or drag to attach</div>
-        </div>
-        <input type="file" id="lotAttachInput" multiple style="display:none"
-               accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.gif,.webp,.bmp"
-               onchange="uploadLotAttachments(this.files)">
-        <button onclick="document.getElementById('lot-subpanel-${lotId}').innerHTML=''" style="width:100%;margin-top:8px;padding:7px;background:#f5f5f5;color:#555;border:none;border-radius:7px;cursor:pointer;font-size:12px">Done</button>
-    </div>`;
-    // Set global lot id for attachment functions
+    const sub = document.getElementById('lot-subpanel-' + lotId);
+    sub.innerHTML =
+        '<div class="lot-edit-form" style="margin-top:8px">' +
+        '<div style="font-size:12px;font-weight:700;color:#2e7d32;margin-bottom:8px"><i class="fas fa-paperclip" style="margin-right:5px"></i>Attachments</div>' +
+        '<div class="attach-list" id="lotAttachList"></div>' +
+        '<div class="attach-drop" id="lotAttachDrop" style="margin-top:8px"' +
+        ' onclick="document.getElementById(\'lotAttachInput\').click()"' +
+        ' ondragover="event.preventDefault();this.classList.add(\'dragover\')"' +
+        ' ondragleave="this.classList.remove(\'dragover\')"' +
+        ' ondrop="handleLotAttachDrop(event)">' +
+        '<div class="attach-drop-text"><i class="fas fa-cloud-upload-alt" style="margin-right:5px"></i>Click or drag to attach</div>' +
+        '</div>' +
+        '<input type="file" id="lotAttachInput" multiple style="display:none"' +
+        ' accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.gif,.webp,.bmp"' +
+        ' onchange="uploadLotAttachments(this.files)">' +
+        '<button onclick="document.getElementById(\'lot-subpanel-' + lotId + '\').innerHTML=\'\'" style="width:100%;margin-top:8px;padding:7px;background:#f5f5f5;color:#555;border:none;border-radius:7px;cursor:pointer;font-size:12px">Done</button>' +
+        '</div>';
     currentLotId = lotId;
     loadLotAttachments(lotId);
 }
@@ -2181,28 +2180,23 @@ function startInlineDivide(lotId) {
     const lot    = (survey?.lots||[]).find(l => l.id === lotId);
     if (!lot) return;
 
-    const sub = document.getElementById(`lot-subpanel-${lotId}`);
-    sub.innerHTML = `
-    <div class="divide-panel">
-        <div class="divide-panel-title"><i class="fas fa-cut" style="margin-right:6px"></i>Divide Plot — Drag vertices to reshape each half</div>
-        <p style="font-size:11.5px;color:#888;margin-bottom:10px">The original plot is split into two. Drag the yellow handle to move the dividing line. Each half keeps its own owner.</p>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">
-            <div class="divide-half">
-                <div class="divide-half-label" style="color:#1976d2">Part A</div>
-                <input type="text" id="divide-inline-ownerA" class="form-input" placeholder="Owner A" style="font-size:12px">
-                <div id="divide-inline-areaA" style="font-size:10.5px;color:#1976d2;margin-top:3px"></div>
-            </div>
-            <div class="divide-half">
-                <div class="divide-half-label" style="color:#e53935">Part B</div>
-                <input type="text" id="divide-inline-ownerB" class="form-input" placeholder="Owner B" style="font-size:12px">
-                <div id="divide-inline-areaB" style="font-size:10.5px;color:#e53935;margin-top:3px"></div>
-            </div>
-        </div>
-        <div style="display:flex;gap:8px">
-            <button onclick="cancelInlineDivide(${lotId})" style="flex:1;padding:7px;background:#f5f5f5;color:#555;border:none;border-radius:7px;cursor:pointer;font-size:12px">Cancel</button>
-            <button onclick="saveInlineDivide(${lotId})" style="flex:1;padding:7px;background:#1a2744;color:white;border:none;border-radius:7px;cursor:pointer;font-size:12px;font-weight:700">Save Division</button>
-        </div>
-    </div>`;
+    const sub = document.getElementById('lot-subpanel-' + lotId);
+    sub.innerHTML =
+        '<div class="divide-panel">' +
+        '<div class="divide-panel-title"><i class="fas fa-cut" style="margin-right:6px"></i>Divide Plot \u2014 Drag handle to reshape each half</div>' +
+        '<p style="font-size:11.5px;color:#888;margin-bottom:10px">The original plot is split into two. Drag the yellow handle to move the dividing line. Each half keeps its own owner.</p>' +
+        '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">' +
+        '<div class="divide-half"><div class="divide-half-label" style="color:#1976d2">Part A</div>' +
+        '<input type="text" id="divide-inline-ownerA" class="form-input" placeholder="Owner A" style="font-size:12px">' +
+        '<div id="divide-inline-areaA" style="font-size:10.5px;color:#1976d2;margin-top:3px"></div></div>' +
+        '<div class="divide-half"><div class="divide-half-label" style="color:#e53935">Part B</div>' +
+        '<input type="text" id="divide-inline-ownerB" class="form-input" placeholder="Owner B" style="font-size:12px">' +
+        '<div id="divide-inline-areaB" style="font-size:10.5px;color:#e53935;margin-top:3px"></div></div>' +
+        '</div>' +
+        '<div style="display:flex;gap:8px">' +
+        '<button onclick="cancelInlineDivide(' + lotId + ')" style="flex:1;padding:7px;background:#f5f5f5;color:#555;border:none;border-radius:7px;cursor:pointer;font-size:12px">Cancel</button>' +
+        '<button onclick="saveInlineDivide(' + lotId + ')" style="flex:1;padding:7px;background:#1a2744;color:white;border:none;border-radius:7px;cursor:pointer;font-size:12px;font-weight:700">Save Division</button>' +
+        '</div></div>';
 
     // Parse the lot's polygon
     let polygons = [];
