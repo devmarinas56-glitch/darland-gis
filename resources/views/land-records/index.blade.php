@@ -1825,7 +1825,7 @@ function renderSurveyOnMap(survey) {
         const lsnLabel = L.marker([(Math.max(...lats)), (Math.min(...lngs)+Math.max(...lngs))/2], {
             icon: L.divIcon({ className: '', html: `<div style="background:#e53935;color:white;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:700;cursor:pointer">${survey.lsn}</div>`, iconAnchor: [28,20] })
         }).addTo(map);
-        lsnLabel.on('click', () => { map.fitBounds(bounds, {padding:[30,30]}); selectSurvey(survey.id); });
+        lsnLabel.on('click', () => { if (divideActive) return; map.fitBounds(bounds, {padding:[30,30]}); selectSurvey(survey.id); });
 
         surveyLayers[survey.id].boundary = boundary;
         surveyLayers[survey.id].lots['_lbl'] = [lsnLabel];
@@ -2001,7 +2001,7 @@ let divideEditLayerB = null;
 let divideEditMarkers= [];
 
 function selectLotDetail(lotId, surveyId) {
-    // Toggle: clicking the same lot collapses it
+    if (divideActive) { showAlert('error', 'Finish or cancel the divide first.'); return; }
     if (currentLotId === lotId) {
         currentLotId = null;
         const panel = document.getElementById(`lot-detail-inline-${lotId}`);
@@ -2371,7 +2371,15 @@ function startInlineDivide(lotId) {
         '</div>' +
         '<div style="display:flex;gap:8px">' +
         '<button onclick="cancelInlineDivide(' + lotId + ')" style="flex:1;padding:7px;background:#f5f5f5;color:#555;border:none;border-radius:7px;cursor:pointer;font-size:12px">Cancel</button>' +
-        '<button onclick="saveInlineDivide(' + lotId + ')" style="flex:1;padding:7px;background:#1a2744;color:white;border:none;border-radius:7px;cursor:pointer;font-size:12px;font-weight:700">Save Division</button>' +
+        '<button onclick="confirmInlineDivide(' + lotId + ')" id="divide-confirm-btn-' + lotId + '" style="flex:1;padding:7px;background:#1a2744;color:white;border:none;border-radius:7px;cursor:pointer;font-size:12px;font-weight:700"><i class="fas fa-check" style="margin-right:5px"></i>Confirm & Save</button>' +
+        '</div>' +
+        '<div id="divide-confirm-box-' + lotId + '" style="display:none;margin-top:10px;background:#e8f5e9;border:1.5px solid #a5d6a7;border-radius:8px;padding:11px 13px;font-size:12px">' +
+        '<div style="font-weight:700;color:#1a3d1a;margin-bottom:6px"><i class="fas fa-info-circle" style="margin-right:5px"></i>Confirm Division</div>' +
+        '<div id="divide-confirm-summary" style="color:#333;margin-bottom:10px"></div>' +
+        '<div style="display:flex;gap:8px">' +
+        '<button onclick="document.getElementById(\'divide-confirm-box-' + lotId + '\').style.display=\'none\'" style="flex:1;padding:6px;background:#f5f5f5;color:#555;border:none;border-radius:6px;cursor:pointer;font-size:12px">Back</button>' +
+        '<button onclick="saveInlineDivide(' + lotId + ')" style="flex:1;padding:6px;background:#2e7d32;color:white;border:none;border-radius:6px;cursor:pointer;font-size:12px;font-weight:700"><i class="fas fa-save" style="margin-right:4px"></i>Save Division</button>' +
+        '</div></div>' +
         '</div></div>';
 
     // Parse the lot's polygon
@@ -2462,6 +2470,43 @@ function cancelInlineDivide(lotId) {
     divideOriginalLatlngs = [];
     const sub = document.getElementById('lot-subpanel-' + lotId);
     if (sub) sub.innerHTML = '';
+}
+
+function confirmInlineDivide(lotId) {
+    // Validate inputs first
+    const ownerA = document.getElementById('divide-inline-ownerA')?.value.trim();
+    const ownerB = document.getElementById('divide-inline-ownerB')?.value.trim();
+    if (!ownerA) { showAlert('error', 'Enter a name for Owner A (Part A).'); document.getElementById('divide-inline-ownerA')?.focus(); return; }
+    if (!ownerB) { showAlert('error', 'Enter a name for Owner B (Part B).'); document.getElementById('divide-inline-ownerB')?.focus(); return; }
+    if (!divideEditLayerA || !divideEditLayerB) { showAlert('error', 'No division drawn yet.'); return; }
+
+    // Build summary
+    const ptsA   = divideEditLayerA.getLatLngs()[0] || [];
+    const ptsB   = divideEditLayerB.getLatLngs()[0] || [];
+    const areaA  = polygonAreaSqm(ptsA);
+    const areaB  = polygonAreaSqm(ptsB);
+    const totalA = Math.round(areaA).toLocaleString();
+    const totalB = Math.round(areaB).toLocaleString();
+    const haA    = (areaA / 10000).toFixed(4);
+    const haB    = (areaB / 10000).toFixed(4);
+    const totalOrig = polygonAreaSqm(divideOriginalLatlngs);
+    const coverage  = Math.round((areaA + areaB) / totalOrig * 100);
+
+    const summary =
+        '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:6px">' +
+        '<div style="background:#e3f2fd;border-radius:6px;padding:7px 10px">' +
+        '<div style="font-size:11px;font-weight:700;color:#1565c0">Part A — ' + ownerA + '</div>' +
+        '<div style="font-size:11px;color:#333">' + totalA + ' sqm (' + haA + ' ha)</div>' +
+        '</div>' +
+        '<div style="background:#ffebee;border-radius:6px;padding:7px 10px">' +
+        '<div style="font-size:11px;font-weight:700;color:#c62828">Part B — ' + ownerB + '</div>' +
+        '<div style="font-size:11px;color:#333">' + totalB + ' sqm (' + haB + ' ha)</div>' +
+        '</div></div>' +
+        '<div style="font-size:11px;color:#666">Coverage: <b>' + coverage + '%</b> of original plot. This action cannot be undone.</div>';
+
+    document.getElementById('divide-confirm-summary').innerHTML = summary;
+    document.getElementById('divide-confirm-box-' + lotId).style.display = 'block';
+    document.getElementById('divide-confirm-box-' + lotId).scrollIntoView({ behavior:'smooth', block:'nearest' });
 }
 
 async function saveInlineDivide(lotId) {
@@ -2583,6 +2628,7 @@ function filterSurveys(q) {
 }
 
 function selectSurvey(id) {
+    if (divideActive) { showAlert('error', 'Finish or cancel the divide before selecting another survey.'); return; }
     document.querySelectorAll('.lsn-item').forEach(el => el.classList.remove('selected'));
     const el = document.getElementById(`lsn-item-${id}`);
     if (el) el.classList.add('selected');
@@ -2631,7 +2677,7 @@ function showSurveyDetail(survey, selectedLotId = null) {
 
     c.innerHTML =
         '<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px">' +
-        '<button onclick="renderSurveyList(allSurveys)" style="background:#f0f0f0;border:none;border-radius:6px;padding:4px 9px;cursor:pointer;font-size:12px"><i class="fas fa-arrow-left"></i></button>' +
+        '<button onclick="if(divideActive){showAlert(\'error\',\'Finish or cancel the divide first.\');return;}renderSurveyList(allSurveys)" style="background:#f0f0f0;border:none;border-radius:6px;padding:4px 9px;cursor:pointer;font-size:12px"><i class="fas fa-arrow-left"></i></button>' +
         '<div style="font-size:13px;font-weight:700;color:#1a2744">' + survey.lsn + '</div>' +
         '</div>' +
         '<div class="ldc-section" style="margin-bottom:8px">' +
@@ -2683,6 +2729,10 @@ function renderStats(surveys) {
 }
 
 function switchTab(name) {
+    if (divideActive && name !== 'surveys') {
+        showAlert('error', 'Finish or cancel the divide before switching tabs.');
+        return;
+    }
     ['ldc','surveys','pins','stats'].forEach((n,i) => {
         document.querySelectorAll('.tab-btn')[i].classList.toggle('active', n===name);
     });
