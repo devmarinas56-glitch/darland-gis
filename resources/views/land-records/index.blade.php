@@ -2620,19 +2620,7 @@ function showSurveyDetail(survey, selectedLotId = null) {
             '</div></div></div>' + inlineContainer;
     }).join('');
 
-    // Survey-level attach drop (admin only)
-    const attachAdmin = isAdmin
-        ? '<div class="attach-drop" id="surveyAttachDrop"' +
-          ' onclick="document.getElementById(\'surveyAttachInput\').click()"' +
-          ' ondragover="event.preventDefault();this.classList.add(\'dragover\')"' +
-          ' ondragleave="this.classList.remove(\'dragover\')"' +
-          ' ondrop="handleSurveyAttachDrop(event)">' +
-          '<div class="attach-drop-text"><i class="fas fa-cloud-upload-alt" style="margin-right:5px"></i>Click or drag to attach \u2014 photos, PDFs, Word, Excel</div>' +
-          '</div>' +
-          '<input type="file" id="surveyAttachInput" multiple style="display:none"' +
-          ' accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.gif,.webp,.bmp"' +
-          ' onchange="uploadSurveyAttachments(this.files)">'
-        : '';
+    // Survey-level attach drop removed — attachments are per-lot via the Attach button
 
     const muniRow  = survey.municipality ? '<div class="stat-row"><span class="stat-lbl">Municipality</span><span class="stat-val">' + survey.municipality + '</span></div>' : '';
     const dateRow  = survey.date_registered ? '<div class="stat-row"><span class="stat-lbl">Date Registered</span><span class="stat-val">' + survey.date_registered + '</span></div>' : '';
@@ -2656,14 +2644,7 @@ function showSurveyDetail(survey, selectedLotId = null) {
         '</div>' +
         '<div style="font-size:11px;font-weight:700;color:#aaa;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px">Lots</div>' +
         '<div id="lotListContainer">' + lotRows + '</div>' +
-        '<div class="attach-section" id="surveyAttachSection" style="margin-top:14px">' +
-        '<div class="attach-title"><i class="fas fa-paperclip"></i> Survey Documents &amp; Photos <span class="attach-count" id="surveyAttachCount">\u2026</span></div>' +
-        '<div class="attach-list" id="surveyAttachList"><div class="attach-uploading">Loading\u2026</div></div>' +
-        attachAdmin +
-        '</div>' +
         delBtn;
-
-    loadSurveyAttachments(survey.id);
 }
 
 async function deleteSurvey(id, lsn) {
