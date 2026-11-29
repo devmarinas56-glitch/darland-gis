@@ -270,8 +270,6 @@ class LandSurveyController extends Controller
             'area'           => $areaB,
             'polygons'       => json_encode([$validated['polygon_b']]),
         ]);
-            'notes'          => "Divided from Lot {$oldLotNumber}",
-        ]);
 
         // Recalculate survey totals
         $survey->total_area = round($survey->lots()->sum('area'), 2);
