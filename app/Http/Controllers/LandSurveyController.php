@@ -231,45 +231,63 @@ class LandSurveyController extends Controller
         return response()->json(['success' => true, 'lot' => $lot, 'survey' => $survey->load('lots')]);
     }
 
-    // ── Divide a lot into two ─────────────────────────────────────
+    // ── Divide a lot into N parts ────────────────────────────────
     public function divideLot(Request $request, SurveyLot $lot)
     {
         $validated = $request->validate([
-            'polygon_a' => ['required', 'array'],
-            'polygon_b' => ['required', 'array'],
-            'owner_a'   => ['required', 'string'],
-            'owner_b'   => ['required', 'string'],
+            'parts'         => ['required', 'array', 'min:2'],
+            'parts.*.owner' => ['required', 'string'],
+            'parts.*.polygon' => ['required', 'array'],
+            'parts.*.area'  => ['nullable', 'numeric', 'min:0'],
+            // Legacy 2-part support
+            'polygon_a' => ['nullable', 'array'],
+            'polygon_b' => ['nullable', 'array'],
+            'owner_a'   => ['nullable', 'string'],
+            'owner_b'   => ['nullable', 'string'],
             'area_a'    => ['nullable', 'numeric', 'min:0'],
             'area_b'    => ['nullable', 'numeric', 'min:0'],
         ]);
 
         $survey = $lot->survey;
 
-        // If areas not supplied by client, recalculate server-side
-        $areaA = isset($validated['area_a']) && $validated['area_a'] > 0
-            ? round(floatval($validated['area_a']), 2)
-            : round($lot->area / 2, 2);
-        $areaB = isset($validated['area_b']) && $validated['area_b'] > 0
-            ? round(floatval($validated['area_b']), 2)
-            : ($lot->area - $areaA);
+        // Normalise: support both new `parts` array and legacy 2-part payload
+        if (!empty($validated['parts'])) {
+            $parts = $validated['parts'];
+        } else {
+            $parts = [
+                ['owner' => $validated['owner_a'], 'polygon' => $validated['polygon_a'], 'area' => $validated['area_a'] ?? null],
+                ['owner' => $validated['owner_b'], 'polygon' => $validated['polygon_b'], 'area' => $validated['area_b'] ?? null],
+            ];
+        }
 
-        // Update the original lot to be polygon A
+        // Part A (index 0) = update the original lot
+        $partA = $parts[0];
+        $areaA = isset($partA['area']) && $partA['area'] > 0
+            ? round(floatval($partA['area']), 2)
+            : round($lot->area / count($parts), 2);
+
         $lot->update([
-            'polygons'   => json_encode([$validated['polygon_a']]),
+            'polygons'   => json_encode([$partA['polygon']]),
             'area'       => $areaA,
-            'owner_name' => $validated['owner_a'],
+            'owner_name' => $partA['owner'],
         ]);
 
-        // Create the new lot for polygon B
+        // Parts B, C, D... = create new lots
         $nextNum = ($survey->lots()->max('lot_number') ?? 0) + 1;
-        SurveyLot::create([
-            'land_survey_id' => $survey->id,
-            'lot_number'     => $nextNum,
-            'owner_name'     => $validated['owner_b'],
-            'land_type'      => $lot->land_type ?? 'agricultural',
-            'area'           => $areaB,
-            'polygons'       => json_encode([$validated['polygon_b']]),
-        ]);
+        foreach (array_slice($parts, 1) as $part) {
+            $area = isset($part['area']) && $part['area'] > 0
+                ? round(floatval($part['area']), 2)
+                : round($lot->area / count($parts), 2);
+
+            SurveyLot::create([
+                'land_survey_id' => $survey->id,
+                'lot_number'     => $nextNum++,
+                'owner_name'     => $part['owner'],
+                'land_type'      => $lot->land_type ?? 'agricultural',
+                'area'           => $area,
+                'polygons'       => json_encode([$part['polygon']]),
+            ]);
+        }
 
         // Recalculate survey totals
         $survey->total_area = round($survey->lots()->sum('area'), 2);
