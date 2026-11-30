@@ -548,4 +548,93 @@ class LandSurveyController extends Controller
 
         return $polygons;
     }
+
+    // ── Location Pins (persistent) ────────────────────────────────
+    public function listPins()
+    {
+        $pins = \App\Models\LocationPin::with('creator:id,name')
+            ->orderByDesc('created_at')->get();
+        return response()->json(['pins' => $pins]);
+    }
+
+    public function storePin(Request $request)
+    {
+        $validated = $request->validate([
+            'name'         => ['required', 'string', 'max:200'],
+            'municipality' => ['required', 'string', 'max:100'],
+            'province'     => ['nullable', 'string', 'max:100'],
+            'pin_type'     => ['nullable', 'in:barangay,other'],
+            'lat'          => ['required', 'numeric'],
+            'lng'          => ['required', 'numeric'],
+        ]);
+
+        $pin = \App\Models\LocationPin::create([
+            'name'         => $validated['name'],
+            'municipality' => $validated['municipality'],
+            'province'     => $validated['province'] ?? 'Pangasinan',
+            'pin_type'     => $validated['pin_type'] ?? 'barangay',
+            'lat'          => $validated['lat'],
+            'lng'          => $validated['lng'],
+            'created_by'   => auth()->id(),
+        ]);
+
+        // Also upsert into barangays table if pin_type = barangay
+        if (($validated['pin_type'] ?? 'barangay') === 'barangay') {
+            \App\Models\Barangay::firstOrCreate(
+                ['name' => $validated['name'], 'municipality' => $validated['municipality']],
+                [
+                    'province'   => $validated['province'] ?? 'Pangasinan',
+                    'lat'        => $validated['lat'],
+                    'lng'        => $validated['lng'],
+                    'created_by' => auth()->id(),
+                ]
+            );
+        }
+
+        return response()->json(['success' => true, 'pin' => $pin->load('creator:id,name')]);
+    }
+
+    public function deletePin(\App\Models\LocationPin $pin)
+    {
+        if (!auth()->user() || auth()->user()->role !== 'admin') abort(403);
+        $pin->delete();
+        return response()->json(['success' => true]);
+    }
+
+    // ── Barangays (shared location DB) ───────────────────────────
+    public function listBarangays(Request $request)
+    {
+        $query = \App\Models\Barangay::query();
+        if ($request->municipality) {
+            $query->where('municipality', $request->municipality);
+        }
+        if ($request->search) {
+            $query->where('name', 'ilike', '%' . $request->search . '%');
+        }
+        $barangays = $query->orderBy('municipality')->orderBy('name')->get();
+        return response()->json(['barangays' => $barangays]);
+    }
+
+    public function storeBarangay(Request $request)
+    {
+        $validated = $request->validate([
+            'name'         => ['required', 'string', 'max:200'],
+            'municipality' => ['required', 'string', 'max:100'],
+            'province'     => ['nullable', 'string', 'max:100'],
+            'lat'          => ['nullable', 'numeric'],
+            'lng'          => ['nullable', 'numeric'],
+        ]);
+
+        $brgy = \App\Models\Barangay::firstOrCreate(
+            ['name' => $validated['name'], 'municipality' => $validated['municipality']],
+            [
+                'province'   => $validated['province'] ?? 'Pangasinan',
+                'lat'        => $validated['lat'] ?? null,
+                'lng'        => $validated['lng'] ?? null,
+                'created_by' => auth()->id(),
+            ]
+        );
+
+        return response()->json(['success' => true, 'barangay' => $brgy]);
+    }
 }

@@ -1750,8 +1750,7 @@ async function saveLSNGrid() {
         if (res.success) {
             showAlert('success', `LSN "${lsn}" saved with ${count} lots.`);
             resetGridMode();
-            await loadSurveys();
-            renderSurveyOnMap(res.survey);
+            await loadSurveys(); // loadSurveys already calls renderSurveyOnMap for all surveys
             // Auto-navigate to survey detail so user can attach files immediately
             const saved = allSurveys.find(s => s.lsn === lsn);
             if (saved) { showSurveyDetail(saved); switchTab('surveys'); }
@@ -1792,23 +1791,38 @@ function renderSurveyOnMap(survey) {
     const allCoords = [];
 
     (survey.lots || []).forEach(lot => {
-        const polygons = JSON.parse(lot.polygons || '[]');
+        // Handle both JSON string and already-parsed array (from different API responses)
+        let polygons;
+        if (typeof lot.polygons === 'string') {
+            try { polygons = JSON.parse(lot.polygons || '[]'); } catch(e) { polygons = []; }
+        } else if (Array.isArray(lot.polygons)) {
+            polygons = lot.polygons;
+        } else {
+            polygons = [];
+        }
         surveyLayers[survey.id].lots[lot.id] = [];
 
         polygons.forEach(poly => {
+            if (!poly || poly.length < 3) return; // skip invalid polygons
             const layer = L.polygon(poly, {
                 color: '#1a2744', fillColor: '#3a5a9a', fillOpacity: 0.3, weight: 1.5
             }).addTo(map);
-            layer.on('click', () => openLotPopup(lot, layer));
+            // Capture lot in closure properly
+            (function(capturedLot, capturedLayer) {
+                capturedLayer.on('click', function() { openLotPopup(capturedLot, capturedLayer); });
+            })(lot, layer);
 
             const center = layer.getBounds().getCenter();
             const label  = L.marker(center, {
                 icon: L.divIcon({
                     className: '',
-                    html: `<div style="background:#1a2744;color:white;padding:2px 6px;border-radius:3px;font-size:10px;font-weight:700;cursor:pointer">${lot.lot_number}</div>`,
+                    html: '<div style="background:#1a2744;color:white;padding:2px 6px;border-radius:3px;font-size:10px;font-weight:700;cursor:pointer">' + lot.lot_number + '</div>',
                     iconAnchor: [10, 8]
                 })
             }).addTo(map);
+            (function(capturedLot, capturedLayer) {
+                label.on('click', function() { openLotPopup(capturedLot, capturedLayer); });
+            })(lot, layer);
             label.on('click', () => openLotPopup(lot, layer));
 
             surveyLayers[survey.id].lots[lot.id].push(layer, label);
@@ -3447,6 +3461,26 @@ async function deleteAttachment(id) {
 // ── localStorage key ─────────────────────────────────────────
 const CUSTOM_PINS_KEY = 'darland_custom_pins';
 
+// ── DB-backed pin functions (falls back to localStorage for offline) ──
+async function loadCustomPinsFromDB() {
+    try {
+        const res = await apiFetch('/api/pins', 'GET');
+        return (res.pins || []).map(p => ({
+            id:           'db_' + p.id,
+            dbId:         p.id,
+            name:         p.name,
+            municipality: p.municipality,
+            province:     p.province || 'Pangasinan',
+            pinType:      p.pin_type || 'barangay',
+            lat:          parseFloat(p.lat),
+            lng:          parseFloat(p.lng),
+        }));
+    } catch(e) {
+        // Fallback to localStorage if DB not available
+        try { return JSON.parse(localStorage.getItem(CUSTOM_PINS_KEY) || '[]'); } catch(x) { return []; }
+    }
+}
+
 function loadCustomPins() {
     try { return JSON.parse(localStorage.getItem(CUSTOM_PINS_KEY) || '[]'); } catch(e) { return []; }
 }
@@ -3488,16 +3522,29 @@ function addCustomPinToMap(pin) {
 }
 
 function initCustomPins() {
-    const pins = loadCustomPins();
-    customPinsLayer.clearLayers();
-    customPinMarkers = [];
-    pins.forEach(p => addCustomPinToMap(p));
+    // Load from DB first, fall back to localStorage
+    loadCustomPinsFromDB().then(function(pins) {
+        cachedDbPins = pins; // cache for province list
+        customPinsLayer.clearLayers();
+        customPinMarkers = [];
+        pins.forEach(p => addCustomPinToMap(p));
+        renderProvinceList();
+    });
 }
 
-function deleteCustomPin(id) {
-    let pins = loadCustomPins();
-    pins = pins.filter(p => p.id !== id);
-    saveCustomPins(pins);
+async function deleteCustomPin(id) {
+    // Try DB delete first
+    if (id && id.startsWith('db_')) {
+        const dbId = id.replace('db_', '');
+        try {
+            await apiFetch('/api/pins/' + dbId, 'DELETE');
+        } catch(e) { console.warn('DB delete failed:', e.message); }
+    } else {
+        // Legacy localStorage delete
+        let pins = loadCustomPins();
+        pins = pins.filter(p => p.id !== id);
+        saveCustomPins(pins);
+    }
     map.closePopup();
     initCustomPins();
     renderProvinceList();
@@ -3590,15 +3637,27 @@ function populateAddPinBarangaySelect(muni) {
     sel.innerHTML = '<option value="">— Select Barangay —</option>';
     document.getElementById('addPinCustomRow').style.display = 'none';
 
+    // Load from hardcoded list first
     const brgys = (locationData?.Pangasinan?.[muni] || []);
-    // Filter out the old "— Custom —" placeholder — we handle it ourselves
     const realBrgys = brgys.filter(b => b !== '— Custom —');
-
     realBrgys.forEach(b => {
         const o = document.createElement('option');
         o.value = b; o.textContent = b;
         sel.appendChild(o);
     });
+
+    // Also load any DB barangays for this municipality
+    apiFetch('/api/barangays?municipality=' + encodeURIComponent(muni)).then(res => {
+        (res.barangays || []).forEach(brgy => {
+            // Only add if not already in the list
+            const exists = Array.from(sel.options).some(o => o.value === brgy.name);
+            if (!exists && brgy.name) {
+                const o = document.createElement('option');
+                o.value = brgy.name; o.textContent = brgy.name + ' ★'; // ★ marks DB-saved
+                sel.appendChild(o);
+            }
+        });
+    }).catch(() => {});
 
     // Always add a "Custom / not in list" option
     const custom = document.createElement('option');
@@ -3622,11 +3681,14 @@ function onAddPinBarangayChange(val) {
 }
 
 // ── Province list rendering ───────────────────────────────────
+// DB pins cache — refreshed when initCustomPins runs
+let cachedDbPins = [];
+
 function buildProvinceData(query = '') {
     const q = query.trim().toLowerCase();
 
-    // Gather all items: built-in municipalities + custom pins
-    const customPins  = loadCustomPins();
+    // Gather all items: built-in municipalities + DB pins + legacy localStorage pins
+    const localPins  = loadCustomPins().filter(p => !p.id.startsWith('db_')); // exclude DB pins already in cache
     const allItems    = [];
 
     // Built-in Pangasinan municipalities
@@ -3642,8 +3704,9 @@ function buildProvinceData(query = '') {
         });
     });
 
-    // Custom barangay pins
-    customPins.forEach(p => {
+    // Custom barangay pins — from DB cache + legacy localStorage
+    const allCustomPins = [...cachedDbPins, ...localPins];
+    allCustomPins.forEach(p => {
         allItems.push({
             id:         p.id,
             name:       p.name,
@@ -3818,12 +3881,12 @@ function cancelAddPin() {
     pendingPinLatLng = null;
 }
 
-function saveAddPin() {
+async function saveAddPin() {
     const pinType    = document.getElementById('addPinType').value;
     const isBarangay = (pinType === 'barangay');
     const muni       = document.getElementById('addPinMunicipality').value.trim();
 
-    if (!muni) { alert('Please select a municipality/city first.'); return; }
+    if (!muni) { showAlert('error', 'Please select a municipality/city first.'); return; }
 
     let name = '';
     if (isBarangay) {
@@ -3844,25 +3907,38 @@ function saveAddPin() {
     }
     if (!pendingPinLatLng) return;
 
-    const pin = {
-        id:           'pin_' + Date.now(),
+    // Save to DB
+    const pinData = {
         name,
         municipality: muni,
         province:     'Pangasinan',
-        pinType,
+        pin_type:     pinType,
         lat:          pendingPinLatLng.lat,
         lng:          pendingPinLatLng.lng,
     };
 
-    const pins = loadCustomPins();
-    pins.push(pin);
-    saveCustomPins(pins);
-
-    addCustomPinToMap(pin);
-    cancelAddPin();
-    renderProvinceList(document.getElementById('provinceSearch')?.value || '');
-    showAlert('success', `${isBarangay ? 'Barangay' : 'Pin'} "${name}" added to ${muni}.`);
-    switchTab('pins');
+    try {
+        const res = await apiFetch('/api/pins', 'POST', pinData);
+        if (res.success) {
+            const dbPin = {
+                id:           'db_' + res.pin.id,
+                dbId:         res.pin.id,
+                name:         res.pin.name,
+                municipality: res.pin.municipality,
+                province:     res.pin.province || 'Pangasinan',
+                pinType:      res.pin.pin_type || 'barangay',
+                lat:          parseFloat(res.pin.lat),
+                lng:          parseFloat(res.pin.lng),
+            };
+            addCustomPinToMap(dbPin);
+            cancelAddPin();
+            renderProvinceList(document.getElementById('provinceSearch')?.value || '');
+            showAlert('success', `${isBarangay ? 'Barangay' : 'Pin'} "${name}" saved to ${muni}.`);
+            switchTab('pins');
+        }
+    } catch(e) {
+        showAlert('error', 'Failed to save pin: ' + e.message);
+    }
 }
 
 // ── Edit attachment remark ────────────────────────────────────
@@ -3984,25 +4060,54 @@ function onMunicipalityChange(muni) {
         customMuniInput.style.display = (muni === '__custom__') ? 'block' : 'none';
         if (muni === '__custom__') {
             customMuniInput.focus();
-            return; // barangay stays disabled until they type
+            return;
         }
     }
 
     const province = document.getElementById('surveyProvince').value;
-    if (!province || !locationData[province] || !locationData[province][muni]) {
-        return;
+
+    // Add hardcoded barangays
+    if (province && locationData[province] && locationData[province][muni]) {
+        brgySel.disabled = false;
+        locationData[province][muni].forEach(b => {
+            const o = document.createElement('option');
+            if (b === '— Custom —') {
+                o.value = '__custom_brgy__';
+                o.textContent = '— Type custom barangay —';
+            } else {
+                o.value = b; o.textContent = b;
+            }
+            brgySel.appendChild(o);
+        });
     }
 
-    brgySel.disabled = false;
-    locationData[province][muni].forEach(b => {
-        const o = document.createElement('option');
-        if (b === '— Custom —') {
-            o.value = '__custom_brgy__';
-            o.textContent = '— Type custom barangay —';
-        } else {
-            o.value = b; o.textContent = b;
+    // Also load DB barangays for this municipality
+    apiFetch('/api/barangays?municipality=' + encodeURIComponent(muni)).then(res => {
+        (res.barangays || []).forEach(brgy => {
+            const exists = Array.from(brgySel.options).some(o => o.value === brgy.name);
+            if (!exists && brgy.name) {
+                brgySel.disabled = false;
+                const o = document.createElement('option');
+                o.value = brgy.name; o.textContent = brgy.name + ' ★';
+                brgySel.appendChild(o);
+            }
+        });
+        // Always ensure custom option is last
+        const existingCustom = Array.from(brgySel.options).find(o => o.value === '__custom_brgy__');
+        if (!existingCustom) {
+            const custom = document.createElement('option');
+            custom.value = '__custom_brgy__'; custom.textContent = '— Type custom barangay —';
+            brgySel.appendChild(custom);
         }
-        brgySel.appendChild(o);
+        if (brgySel.options.length > 1) brgySel.disabled = false;
+    }).catch(() => {
+        // Ensure custom option exists even if API fails
+        if (!Array.from(brgySel.options).some(o => o.value === '__custom_brgy__')) {
+            const custom = document.createElement('option');
+            custom.value = '__custom_brgy__'; custom.textContent = '— Type custom barangay —';
+            brgySel.appendChild(custom);
+        }
+        if (brgySel.options.length > 1) brgySel.disabled = false;
     });
 
     // Show/hide custom barangay text input on change

@@ -197,6 +197,16 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/api/attachments/{attachment}/download', [LandSurveyController::class, 'downloadAttachment'])->name('api.attachments.download');
     Route::delete('/api/attachments/{attachment}', [LandSurveyController::class, 'deleteAttachment'])->name('api.attachments.delete');
     Route::patch('/api/attachments/{attachment}/remarks', [LandSurveyController::class, 'updateAttachmentRemarks'])->name('api.attachments.remarks');
+
+    // ── Location Pins (persistent DB storage) ─────────────────────
+    Route::get('/api/pins',            [LandSurveyController::class, 'listPins'])->name('api.pins.index');
+    Route::post('/api/pins',           [LandSurveyController::class, 'storePin'])->name('api.pins.store');
+    Route::delete('/api/pins/{pin}',   [LandSurveyController::class, 'deletePin'])->name('api.pins.delete');
+
+    // ── Barangays (shared location DB) ────────────────────────────
+    Route::get('/api/barangays',       [LandSurveyController::class, 'listBarangays'])->name('api.barangays.index');
+    Route::post('/api/barangays',      [LandSurveyController::class, 'storeBarangay'])->name('api.barangays.store');
+
     // Admin user management
     Route::get('/admin/users', [UserManagementController::class, 'index'])->name('admin.users');
     Route::post('/admin/users', [UserManagementController::class, 'store'])->name('admin.users.store');
