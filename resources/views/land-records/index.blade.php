@@ -2417,7 +2417,44 @@ function startLotReshape(lotId) {
     var pts = polygons[0].map(function(c) {
         return Array.isArray(c) ? L.latLng(c[0], c[1]) : L.latLng(c.lat, c.lng);
     });
-    reshapeBoundary = pts.slice(); // store original as clamp boundary
+
+    // Compute allowed reshape boundary:
+    // - For a sub-lot (has parent_lot_id): boundary = parent's polygon minus all OTHER siblings
+    // - For a normal lot: boundary = the lot's own polygon (can't go outside its drawn area)
+    var boundary = pts.slice();
+    if (lot.parent_lot_id && survey) {
+        // Find the parent lot to get the original full polygon
+        var parentLot = (survey.lots || []).find(function(l) { return l.id === lot.parent_lot_id; });
+        if (parentLot) {
+            var parentPolys = Array.isArray(parentLot.polygons) ? parentLot.polygons : [];
+            try { if (!parentPolys.length) parentPolys = JSON.parse(parentLot.polygons || '[]'); } catch(e) {}
+            if (parentPolys.length && parentPolys[0].length >= 3) {
+                var parentBoundary = parentPolys[0].map(function(c) {
+                    return Array.isArray(c) ? L.latLng(c[0], c[1]) : L.latLng(c.lat, c.lng);
+                });
+                // Siblings = other lots with same parent_lot_id (excluding this lot)
+                var siblings = (survey.lots || []).filter(function(l) {
+                    return l.parent_lot_id === lot.parent_lot_id && l.id !== lot.id && !l.is_divided;
+                });
+                var siblingPolys = siblings.map(function(sib) {
+                    var sp = Array.isArray(sib.polygons) ? sib.polygons : [];
+                    try { if (!sp.length) sp = JSON.parse(sib.polygons || '[]'); } catch(e) {}
+                    return sp.length && sp[0].length >= 3 ? sp[0].map(function(c) {
+                        return Array.isArray(c) ? L.latLng(c[0], c[1]) : L.latLng(c.lat, c.lng);
+                    }) : null;
+                }).filter(Boolean);
+
+                // Allowed zone = parent boundary minus all siblings
+                var allowed = parentBoundary.slice();
+                siblingPolys.forEach(function(sib) {
+                    var r = polyDiff(allowed, sib);
+                    if (r && r.length >= 3) allowed = r;
+                });
+                boundary = allowed.length >= 3 ? allowed : parentBoundary.slice();
+            }
+        }
+    }
+    reshapeBoundary = boundary;
 
     // Dim the original map layer
     if (surveyLayers[survey.id] && surveyLayers[survey.id].lots[lotId]) {
@@ -2430,6 +2467,13 @@ function startLotReshape(lotId) {
     reshapeLayerGroup.clearLayers();
     reshapeVtxMarkers = [];
     reshapeMidMarkers = [];
+
+    // Show the allowed boundary as a dashed orange outline
+    if (reshapeBoundary.length >= 3) {
+        L.polygon(reshapeBoundary, {
+            color: '#ff9800', weight: 1.5, fill: false, dashArray: '5,4', opacity: 0.7
+        }).addTo(reshapeLayerGroup);
+    }
 
     var editPoly = L.polygon(pts, {
         color: '#7b1fa2', fillColor: '#7b1fa2', fillOpacity: 0.2, weight: 2
@@ -2764,7 +2808,10 @@ function makeDraggableVertex(latlng, color, markerArray, partIdxOrCallback, clam
         _vtxOnDragEnd = typeof partIdxOrCallback === 'number'
             ? function(){ rebuildPartDisplay(partIdxOrCallback); rebuildPartA_silent(); }
             : null;
-        _vtxClampPoly = clampPoly !== undefined ? clampPoly : (divideOriginalLatlngs.length ? divideOriginalLatlngs : null);
+        // Clamp to allowed zone — for divide parts, computed dynamically to exclude sibling parts
+        _vtxClampPoly = typeof partIdxOrCallback === 'number'
+            ? getDividePartAllowedZone(partIdxOrCallback)
+            : (clampPoly !== undefined ? clampPoly : (divideOriginalLatlngs.length ? divideOriginalLatlngs : null));
         map.dragging.disable();
         L.DomEvent.stop(e);
     });
@@ -2809,6 +2856,24 @@ function updatePartPolygon(partIdx) {
     rebuildPartA_silent();
 }
 
+// Compute the allowed zone for divide part N = original minus all OTHER editable parts
+function getDividePartAllowedZone(partIdx) {
+    if (!divideOriginalLatlngs.length) return [];
+    var otherParts = [];
+    for (var i = 1; i < divideTotalParts; i++) {
+        if (i === partIdx) continue;
+        if (dividePartVtxMarkers[i] && dividePartVtxMarkers[i].length >= 3) {
+            otherParts.push(dividePartVtxMarkers[i].map(function(m){ return m.getLatLng(); }));
+        }
+    }
+    if (!otherParts.length) return divideOriginalLatlngs.slice();
+    var allowed = divideOriginalLatlngs.slice();
+    otherParts.forEach(function(other) {
+        var r = polyDiff(allowed, other);
+        if (r && r.length >= 3) allowed = r;
+    });
+    return allowed.length >= 3 ? allowed : divideOriginalLatlngs.slice();
+}
 // ── Full rebuild: polygon + midpoints (called after drag ends or vertex added/removed) ──
 function rebuildPartDisplay(partIdx) {
     var color    = DIVIDE_COLORS[partIdx % DIVIDE_COLORS.length];
