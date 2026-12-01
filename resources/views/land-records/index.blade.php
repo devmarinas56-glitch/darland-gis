@@ -2741,12 +2741,13 @@ map.on('mouseup touchend', function() {
 });
 
 // ── Vertex dragging ───────────────────────────────────────────
-// partIdxOrCallback: pass a partIdx integer for divide vertices (polygon-only update during drag,
-// full midpoint rebuild on mouseup), or a function for reshape/editShape modes.
+// partIdxOrCallback: integer = divide mode (uses divideMarkerLG), function = reshape/editShape (uses map)
 function makeDraggableVertex(latlng, color, markerArray, partIdxOrCallback, clampPoly) {
+    var isDivide = typeof partIdxOrCallback === 'number';
+    var target   = isDivide ? divideMarkerLG : map;
     var marker = L.circleMarker(latlng, {
         radius:8, color:'#fff', fillColor:color, fillOpacity:1, weight:2.5, className:'divide-vertex'
-    }).addTo(map);
+    }).addTo(target);
     marker.on('mousedown touchstart', function(e){
         if (_vtxDragging) return;
         _vtxDragging  = marker;
@@ -2769,7 +2770,7 @@ function makeDraggableVertex(latlng, color, markerArray, partIdxOrCallback, clam
         L.DomEvent.stop(e);
         var idx=markerArray.indexOf(marker);
         if (idx===-1||markerArray.length<=3) return;
-        markerArray.splice(idx,1); map.removeLayer(marker);
+        markerArray.splice(idx,1); target.removeLayer(marker);
         if (typeof partIdxOrCallback === 'number') {
             rebuildPartDisplay(partIdxOrCallback); rebuildPartA_silent();
         } else if (typeof partIdxOrCallback === 'function') {
@@ -2784,7 +2785,7 @@ function makeMidpointMarker(pt, color, markerArray, insertAfterIdx, onInsert) {
         radius: 7, color: color, fillColor: '#fff',
         fillOpacity: 1, weight: 2.5, opacity: 1, className: 'divide-vertex',
         interactive: true
-    }).addTo(map);
+    }).addTo(divideMarkerLG);
     m._isMidpoint = true;
     var _fired = false;
     m.on('click', function(e) {
@@ -2811,12 +2812,13 @@ function rebuildPartDisplay(partIdx) {
     var vMarkers = dividePartVtxMarkers[partIdx];
     var mMarkers = dividePartMidpts[partIdx];
     if (!vMarkers) return;
+    if (!mMarkers) { dividePartMidpts[partIdx] = []; mMarkers = dividePartMidpts[partIdx]; }
     var pts = vMarkers.map(function(m){ return m.getLatLng(); });
 
     if (dividePartLayers[partIdx]) dividePartLayers[partIdx].setLatLngs(pts);
 
     // Remove ALL old midpoints from map
-    mMarkers.forEach(function(m){ map.removeLayer(m); });
+    mMarkers.forEach(function(m){ divideMarkerLG.removeLayer(m); });
     mMarkers.length = 0;
 
     // Only draw midpoints for the active part
@@ -3094,8 +3096,7 @@ function startDivideWithCount(lotId, count) {
 function cleanupDivideLayers() {
     if (divideBoundaryLayer) { map.removeLayer(divideBoundaryLayer); divideBoundaryLayer=null; }
     dividePartLayers.forEach(function(l){ if(l)map.removeLayer(l); });
-    dividePartVtxMarkers.forEach(function(arr){ (arr||[]).forEach(function(m){map.removeLayer(m);}); });
-    dividePartMidpts.forEach(function(arr){ (arr||[]).forEach(function(m){map.removeLayer(m);}); });
+    divideMarkerLG.clearLayers(); // removes all vertex and midpoint markers at once
     dividePartLayers=[]; dividePartMarkers=[]; dividePartVtxMarkers=[]; dividePartMidpts=[];
     divideEditMarkers=[]; divideActiveSublotIdx=null;
     // Note: divideOriginalLatlngs is intentionally NOT cleared here —
@@ -3781,7 +3782,8 @@ async function saveAddLot() {
 // ══════════════════════════════════════════════════════════════
 // DIVIDE LOT (legacy modal stubs — actual logic is in startInlineDivide above)
 // ══════════════════════════════════════════════════════════════
-let dividePreviewLG = L.layerGroup().addTo(map);
+let dividePreviewLG  = L.layerGroup().addTo(map);
+let divideMarkerLG   = L.layerGroup().addTo(map); // vertex + midpoint markers for divide
 
 function openDivideLotModal(lotId) { startInlineDivide(lotId); }
 function closeDivideLotModal()     { /* no-op */ }
