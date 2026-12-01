@@ -1296,6 +1296,8 @@ function startDrawing() {
 let drawClickTimer = null;
 
 function cancelLDCDraw() {
+    // Cancel any active shape edit first
+    if (editShapeIdx !== null) finishEditShape(editShapeIdx);
     drawingActive = false;
     currentPoints = [];
     previewLayerGroup.clearLayers();
@@ -1322,6 +1324,7 @@ function undoLastPoint() {
 // Map click — add point
 map.on('click', function(e) {
     if (divideActive) return;
+    if (editShapeIdx !== null) return; // don't add draw points while editing a shape
     if (!drawingActive || currentMode !== 'draw') return;
     clearTimeout(drawClickTimer);
     drawClickTimer = setTimeout(() => {
@@ -1333,6 +1336,7 @@ map.on('click', function(e) {
 // Map dblclick — finish polygon
 map.on('dblclick', function(e) {
     if (divideActive) return;
+    if (editShapeIdx !== null) return;
     if (!drawingActive || currentMode !== 'draw') return;
     // Cancel the pending single-click
     clearTimeout(drawClickTimer);
@@ -1399,27 +1403,185 @@ function finishCurrentPolygon() {
     updateStep2();
 }
 
+// ── Edit-shape state for drawn lots ──────────────────────────
+let editShapeIdx       = null;   // index in drawnPolygons currently being edited
+let editShapeVtxMarkers = [];    // draggable vertex markers
+let editShapeMidMarkers = [];    // midpoint markers
+let editShapeLayerGroup = L.layerGroup().addTo(map);
+
 function renderDrawnLotsList() {
     const container = document.getElementById('drawnLotsList');
     if (drawnPolygons.length === 0) {
         container.innerHTML = '<div style="font-size:11.5px;color:#bbb;text-align:center;padding:12px">No lots drawn yet</div>';
         return;
     }
-    container.innerHTML = drawnPolygons.map((p, i) => `
-        <div class="drawn-lot-row" id="drawn-row-${i}">
-            <div class="drawn-lot-num">${p.lotNum}</div>
-            <span style="font-size:11px;color:#888;flex:1">${Math.round(p.areaSqm).toLocaleString()} sqm</span>
-            <select id="drawn-type-${i}" class="drawn-lot-input" style="width:120px;font-size:11px;padding:4px 5px" title="Land type">
-                <option value="agricultural">Agricultural</option>
-                <option value="residential">Residential</option>
-                <option value="commercial">Commercial</option>
-                <option value="industrial">Industrial</option>
-                <option value="government">Government</option>
-                <option value="other">Other</option>
-            </select>
-            <button class="drawn-lot-del" onclick="removeDrawnLot(${i})" title="Remove"><i class="fas fa-times"></i></button>
-        </div>
-    `).join('');
+    container.innerHTML = drawnPolygons.map((p, i) => {
+        const isEditing = (editShapeIdx === i);
+        return '<div class="drawn-lot-row" id="drawn-row-' + i + '" style="' + (isEditing ? 'background:#fff3e0;border:1.5px solid #ff9800;border-radius:7px;' : '') + '">' +
+            '<div class="drawn-lot-num">' + p.lotNum + '</div>' +
+            '<span style="font-size:11px;color:#888;flex:1">' + Math.round(p.areaSqm).toLocaleString() + ' sqm</span>' +
+            '<select id="drawn-type-' + i + '" class="drawn-lot-input" style="width:100px;font-size:11px;padding:4px 5px" title="Land type">' +
+                '<option value="agricultural">Agricultural</option>' +
+                '<option value="residential">Residential</option>' +
+                '<option value="commercial">Commercial</option>' +
+                '<option value="industrial">Industrial</option>' +
+                '<option value="government">Government</option>' +
+                '<option value="other">Other</option>' +
+            '</select>' +
+            (isEditing
+                ? '<button onclick="finishEditShape(' + i + ')" style="padding:3px 8px;background:#ff9800;color:white;border:none;border-radius:5px;font-size:11px;font-weight:700;cursor:pointer" title="Done editing"><i class="fas fa-check"></i> Done</button>'
+                : '<button onclick="startEditShape(' + i + ')" style="padding:3px 8px;background:#e3f2fd;color:#1565c0;border:1px solid #90caf9;border-radius:5px;font-size:11px;cursor:pointer" title="Edit shape"><i class="fas fa-vector-square"></i> Edit</button>'
+            ) +
+            '<button class="drawn-lot-del" onclick="removeDrawnLot(' + i + ')" title="Remove"><i class="fas fa-times"></i></button>' +
+        '</div>';
+    }).join('');
+    // Restore land type selections
+    drawnPolygons.forEach((p, i) => {
+        const sel = document.getElementById('drawn-type-' + i);
+        if (sel && p.landType) sel.value = p.landType;
+    });
+}
+
+function startEditShape(idx) {
+    // Finish any existing edit first
+    if (editShapeIdx !== null) finishEditShape(editShapeIdx);
+
+    editShapeIdx = idx;
+    const p = drawnPolygons[idx];
+    if (!p) return;
+
+    // Dim the polygon
+    p.layer.setStyle({ opacity: 0.4, fillOpacity: 0.1 });
+
+    // Build draggable vertex markers
+    editShapeVtxMarkers = [];
+    editShapeLayerGroup.clearLayers();
+
+    p.latlngs.forEach(function(pt) {
+        var m = L.circleMarker(pt, {
+            radius: 8, color: '#fff', fillColor: '#ff9800',
+            fillOpacity: 1, weight: 2.5, className: 'divide-vertex'
+        }).addTo(editShapeLayerGroup);
+
+        var dragging = false;
+        m.on('mousedown touchstart', function(e) { dragging = true; map.dragging.disable(); L.DomEvent.stop(e); });
+        m.on('contextmenu', function(e) {
+            L.DomEvent.stop(e);
+            if (editShapeVtxMarkers.length <= 3) return;
+            var i2 = editShapeVtxMarkers.indexOf(m);
+            if (i2 === -1) return;
+            editShapeVtxMarkers.splice(i2, 1);
+            editShapeLayerGroup.removeLayer(m);
+            rebuildEditShapeDisplay();
+        });
+        map.on('mousemove touchmove', function(e) {
+            if (!dragging) return;
+            m.setLatLng(e.latlng);
+            rebuildEditShapeDisplay();
+        });
+        map.on('mouseup touchend', function() { if (dragging) { dragging = false; map.dragging.enable(); } });
+
+        editShapeVtxMarkers.push(m);
+    });
+
+    rebuildEditShapeDisplay();
+    renderDrawnLotsList();
+    map.getContainer().style.cursor = 'crosshair';
+    document.getElementById('mapHint').innerHTML = '<i class="fas fa-vector-square" style="color:#ff9800"></i> Drag corners to reshape. Right-click a corner to remove it. Click edge midpoints to add corners. Click <strong>Done</strong> when finished.';
+    document.getElementById('mapHint').classList.remove('hide');
+}
+
+function rebuildEditShapeDisplay() {
+    // Remove old midpoint markers
+    editShapeMidMarkers.forEach(function(m) { editShapeLayerGroup.removeLayer(m); });
+    editShapeMidMarkers = [];
+
+    var pts = editShapeVtxMarkers.map(function(m) { return m.getLatLng(); });
+
+    // Update the polygon live
+    if (editShapeIdx !== null && drawnPolygons[editShapeIdx]) {
+        drawnPolygons[editShapeIdx].layer.setLatLngs(pts);
+    }
+
+    // Build midpoint markers between each pair of vertices
+    pts.forEach(function(pt, i) {
+        var next = pts[(i + 1) % pts.length];
+        var mid  = L.latLng((pt.lat + next.lat) / 2, (pt.lng + next.lng) / 2);
+        var mp   = L.circleMarker(mid, {
+            radius: 5, color: '#ff9800', fillColor: '#fff',
+            fillOpacity: 0.9, weight: 2, opacity: 0.8, className: 'divide-vertex'
+        }).addTo(editShapeLayerGroup);
+        mp._isMidpoint = true;
+        (function(insertAfter) {
+            mp.on('click mousedown touchstart', function(e) {
+                L.DomEvent.stop(e);
+                // Insert new vertex after insertAfter
+                var newPt = mp.getLatLng();
+                var newM  = L.circleMarker(newPt, {
+                    radius: 8, color: '#fff', fillColor: '#ff9800',
+                    fillOpacity: 1, weight: 2.5, className: 'divide-vertex'
+                }).addTo(editShapeLayerGroup);
+                var dragging2 = false;
+                newM.on('mousedown touchstart', function(e2) { dragging2 = true; map.dragging.disable(); L.DomEvent.stop(e2); });
+                newM.on('contextmenu', function(e2) {
+                    L.DomEvent.stop(e2);
+                    if (editShapeVtxMarkers.length <= 3) return;
+                    var i3 = editShapeVtxMarkers.indexOf(newM);
+                    if (i3 !== -1) editShapeVtxMarkers.splice(i3, 1);
+                    editShapeLayerGroup.removeLayer(newM);
+                    rebuildEditShapeDisplay();
+                });
+                map.on('mousemove touchmove', function(e2) {
+                    if (!dragging2) return;
+                    newM.setLatLng(e2.latlng);
+                    rebuildEditShapeDisplay();
+                });
+                map.on('mouseup touchend', function() { if (dragging2) { dragging2 = false; map.dragging.enable(); } });
+                editShapeVtxMarkers.splice(insertAfter + 1, 0, newM);
+                rebuildEditShapeDisplay();
+            });
+        })(i);
+        editShapeMidMarkers.push(mp);
+    });
+}
+
+function finishEditShape(idx) {
+    if (editShapeIdx === null || !drawnPolygons[idx]) return;
+
+    // Save current land type selection before re-render wipes the DOM
+    const selEl = document.getElementById('drawn-type-' + idx);
+    if (selEl) drawnPolygons[idx].landType = selEl.value;
+
+    var pts = editShapeVtxMarkers.map(function(m) { return m.getLatLng(); });
+    drawnPolygons[idx].latlngs = pts;
+    drawnPolygons[idx].areaSqm = polygonAreaSqm(pts);
+    drawnPolygons[idx].layer.setLatLngs(pts);
+    drawnPolygons[idx].layer.setStyle({ opacity: 1, fillOpacity: 0.3 });
+
+    // Update label position
+    drawnLayerGroup.removeLayer(drawnPolygons[idx].labelMarker);
+    var center = drawnPolygons[idx].layer.getBounds().getCenter();
+    var lbl = L.marker(center, {
+        icon: L.divIcon({
+            className: '',
+            html: '<div style="background:#1a2744;color:white;padding:2px 7px;border-radius:4px;font-size:11px;font-weight:700">' + drawnPolygons[idx].lotNum + '</div>',
+            iconAnchor: [12, 8]
+        }),
+        interactive: false
+    }).addTo(drawnLayerGroup);
+    drawnPolygons[idx].labelMarker = lbl;
+
+    // Clean up edit markers
+    editShapeVtxMarkers.forEach(function(m) { editShapeLayerGroup.removeLayer(m); });
+    editShapeMidMarkers.forEach(function(m) { editShapeLayerGroup.removeLayer(m); });
+    editShapeVtxMarkers = [];
+    editShapeMidMarkers = [];
+    editShapeIdx = null;
+
+    map.getContainer().style.cursor = '';
+    document.getElementById('mapHint').classList.add('hide');
+
+    renderDrawnLotsList();
 }
 
 function updateStep2() {
@@ -1432,6 +1594,13 @@ function updateStep2() {
 }
 
 function removeDrawnLot(index) {
+    // If currently editing this lot, cancel the edit first
+    if (editShapeIdx === index) finishEditShape(index);
+    // Preserve land type selections
+    drawnPolygons.forEach((p, i) => {
+        const sel = document.getElementById('drawn-type-' + i);
+        if (sel) p.landType = sel.value;
+    });
     // Remove from map
     drawnLayerGroup.removeLayer(drawnPolygons[index].layer);
     drawnLayerGroup.removeLayer(drawnPolygons[index].labelMarker);
@@ -1522,7 +1691,7 @@ async function saveLSNDraw() {
 
     // Build lots array — owner assigned later via Edit, use original_owner as default
     const lots = drawnPolygons.map((p, i) => {
-        const landType = document.getElementById(`drawn-type-${i}`)?.value || 'agricultural';
+        const landType = document.getElementById(`drawn-type-${i}`)?.value || p.landType || 'agricultural';
         return {
             lot_number: p.lotNum,
             owner_name: owner, // use survey owner as default; can be edited per-lot later
