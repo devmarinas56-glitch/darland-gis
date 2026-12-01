@@ -2477,7 +2477,12 @@ function startInlineDivide(lotId) {
     var polygons = [];
     if (Array.isArray(lot.polygons)) polygons = lot.polygons;
     else { try { polygons=JSON.parse(lot.polygons||'[]'); } catch(e){} }
-    if (!polygons.length || polygons[0].length<3) { showAlert('error','Lot has no drawable polygon.'); divideCurrentLotId=null; return; }
+    if (!polygons.length || polygons[0].length<3) {
+        var sub0 = document.getElementById('lot-subpanel-'+lotId);
+        if (sub0) sub0.innerHTML = '<div style="padding:10px 12px;background:#fff3e0;border:1.5px solid #ffcc80;border-radius:8px;font-size:12px;color:#e65100"><i class="fas fa-exclamation-triangle" style="margin-right:6px"></i>This lot has no drawn polygon. Only lots drawn on the map can be divided. Use <strong>Add Sub-lot</strong> to draw boundaries first.</div>';
+        divideCurrentLotId=null;
+        return;
+    }
 
     divideOriginalLatlngs = polygons[0].map(function(c){
         return Array.isArray(c)?L.latLng(c[0],c[1]):L.latLng(c.lat,c.lng);
@@ -2578,12 +2583,16 @@ function cleanupDivideLayers() {
     dividePartVtxMarkers.forEach(function(arr){ (arr||[]).forEach(function(m){map.removeLayer(m);}); });
     dividePartMidpts.forEach(function(arr){ (arr||[]).forEach(function(m){map.removeLayer(m);}); });
     dividePartLayers=[]; dividePartMarkers=[]; dividePartVtxMarkers=[]; dividePartMidpts=[];
-    divideEditMarkers=[]; divideOriginalLatlngs=[]; divideActiveSublotIdx=null;
+    divideEditMarkers=[]; divideActiveSublotIdx=null;
+    // Note: divideOriginalLatlngs is intentionally NOT cleared here —
+    // it is set by startInlineDivide before cleanupDivideLayers is called,
+    // and startDivideWithCount needs it intact after cleanup.
 }
 
 function cancelInlineDivide(lotId) {
     setDivideMode(false);
     cleanupDivideLayers();
+    divideOriginalLatlngs = []; // safe to clear on full cancel
     var id=lotId||divideCurrentLotId;
     var sub=document.getElementById('lot-subpanel-'+id);
     if (sub) sub.innerHTML='';
