@@ -260,23 +260,13 @@ class LandSurveyController extends Controller
             ];
         }
 
-        // Part A (index 0) = update the original lot in-place (its polygon becomes the divided slice)
-        // Mark the original lot as divided so the UI knows its area is now fixed to this slice
-        $partA = $parts[0];
-        $areaA = isset($partA['area']) && $partA['area'] > 0
-            ? round(floatval($partA['area']), 2)
-            : round($lot->area / count($parts), 2);
+        // Mark the original lot as divided — keep its original polygon intact as a boundary reference.
+        // It will NOT be shown as a selectable plot on the map; only its child lots are.
+        $lot->update(['is_divided' => true]);
 
-        $lot->update([
-            'polygons'   => json_encode([$partA['polygon']]),
-            'area'       => $areaA,
-            'owner_name' => $partA['owner'],
-            'is_divided' => true,
-        ]);
-
-        // Parts B, C, D... = create new child lots, linked back to the original
+        // Create all N child lots (including Plot 1 — the original lot is now just the boundary record)
         $nextNum = ($survey->lots()->max('lot_number') ?? 0) + 1;
-        foreach (array_slice($parts, 1) as $part) {
+        foreach ($parts as $part) {
             $area = isset($part['area']) && $part['area'] > 0
                 ? round(floatval($part['area']), 2)
                 : round($lot->area / count($parts), 2);
