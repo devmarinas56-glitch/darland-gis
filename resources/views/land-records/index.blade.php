@@ -2080,6 +2080,7 @@ function showLotDetailPanel(lot, container) {
           '<button class="lot-action-btn lat-edit"   onclick="showLotEditForm(' + lot.id + ')"><i class="fas fa-pencil-alt"></i> Edit</button>' +
           '<button class="lot-action-btn lat-attach" onclick="showLotAttachPanel(' + lot.id + ')"><i class="fas fa-paperclip"></i> Attach</button>' +
           '<button class="lot-action-btn lat-divide" onclick="startInlineDivide(' + lot.id + ')"><i class="fas fa-cut"></i> Divide</button>' +
+          '<button class="lot-action-btn" style="background:#ffebee;color:#e53935;border-color:#ffcdd2" onclick="deleteLot(' + lot.id + ',\'' + escJs('Lot ' + lot.lot_number) + '\')"><i class="fas fa-trash"></i> Delete</button>' +
           '</div>'
         : '';
 
@@ -2875,7 +2876,7 @@ function showSurveyDetail(survey, selectedLotId = null) {
     const dateRow  = survey.date_registered ? '<div class="stat-row"><span class="stat-lbl">Date Registered</span><span class="stat-val">' + survey.date_registered + '</span></div>' : '';
 
     const delBtn   = isAdmin
-        ? '<button class="btn-secondary" style="margin-top:10px" onclick="deleteSurvey(' + survey.id + ',\'' + escJs(survey.lsn) + '\')"><i class="fas fa-trash" style="color:#e53935"></i> Delete Survey</button>'
+        ? '<button class="btn-secondary" style="margin-top:10px;background:#ffebee;color:#e53935;border:1px solid #ffcdd2" onclick="deleteSurvey(' + survey.id + ',\'' + escJs(survey.lsn) + '\')"><i class="fas fa-trash" style="margin-right:5px"></i>Delete Entire Survey</button>'
         : '';
 
     c.innerHTML =
@@ -2897,9 +2898,49 @@ function showSurveyDetail(survey, selectedLotId = null) {
 }
 
 async function deleteSurvey(id, lsn) {
-    if (!confirm(`Delete survey "${lsn}" and all its lots?`)) return;
+    if (!confirm(`Delete the entire survey "${lsn}" including all its lots and attachments? This cannot be undone.`)) return;
     const res = await apiFetch(`/api/surveys/${id}`, 'DELETE');
-    if (res.success) await loadSurveys();
+    if (res.success) {
+        await loadSurveys();
+        showAlert('success', `Survey "${lsn}" deleted.`);
+    }
+}
+
+async function deleteLot(lotId, label) {
+    const survey  = currentLotSurvey;
+    const lot     = (survey ? survey.lots || [] : []).find(l => l.id === lotId);
+    const hasChildren = survey ? (survey.lots||[]).some(l => l.parent_lot_id === lotId) : false;
+    const childCount  = hasChildren ? (survey.lots||[]).filter(l => l.parent_lot_id === lotId).length : 0;
+
+    let msg = `Delete ${label} from survey "${survey ? survey.lsn : ''}"?`;
+    if (hasChildren) {
+        msg = `Delete ${label} and its ${childCount} sub-plot${childCount !== 1 ? 's' : ''}? All divided parts will also be removed.`;
+    }
+    msg += '\n\nIf this is the last plot, the survey itself will also be deleted.';
+
+    if (!confirm(msg)) return;
+
+    try {
+        const res = await apiFetch(`/api/lots/${lotId}`, 'DELETE');
+        if (res.success) {
+            closeLotDetail(lotId);
+            if (res.survey_deleted) {
+                showAlert('success', `${label} deleted — survey had no remaining plots and was also removed.`);
+                await loadSurveys();
+                renderSurveyList(allSurveys);
+            } else {
+                showAlert('success', `${label} deleted.`);
+                await loadSurveys();
+                // Show updated survey detail
+                const updated = allSurveys.find(s => s.id === survey.id);
+                if (updated) showSurveyDetail(updated);
+            }
+        } else {
+            showAlert('error', res.message || 'Failed to delete.');
+        }
+    } catch(e) {
+        showAlert('error', e.message);
+    }
 }
 
 function renderStats(surveys) {

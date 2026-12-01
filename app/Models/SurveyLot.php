@@ -17,6 +17,16 @@ class SurveyLot extends Model
         return $this->belongsTo(LandSurvey::class, 'land_survey_id');
     }
 
+    public function children()
+    {
+        return $this->hasMany(SurveyLot::class, 'parent_lot_id');
+    }
+
+    public function parent()
+    {
+        return $this->belongsTo(SurveyLot::class, 'parent_lot_id');
+    }
+
     public function attachments()
     {
         return $this->hasMany(SurveyAttachment::class, 'survey_lot_id')

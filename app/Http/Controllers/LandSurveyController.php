@@ -373,8 +373,27 @@ class LandSurveyController extends Controller
     // ── Delete a lot ─────────────────────────────────────────────
     public function destroyLot(SurveyLot $lot)
     {
+        $survey = $lot->survey;
+
+        // If this lot is a divided parent, also delete all its children
+        $lot->children()->delete();
+
         $lot->delete();
-        return response()->json(['success' => true]);
+
+        // Recalculate survey totals
+        $remaining = $survey->lots()->count();
+
+        // If no lots remain, delete the survey itself
+        if ($remaining === 0) {
+            $survey->delete();
+            return response()->json(['success' => true, 'survey_deleted' => true]);
+        }
+
+        $survey->total_area = round($survey->lots()->sum('area'), 2);
+        $survey->lot_count  = $remaining;
+        $survey->save();
+
+        return response()->json(['success' => true, 'survey_deleted' => false]);
     }
 
     // ── API: all surveys for map ─────────────────────────────────
