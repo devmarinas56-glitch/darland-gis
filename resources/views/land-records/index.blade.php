@@ -2389,7 +2389,8 @@ let reshapeLotId       = null;
 let reshapeVtxMarkers  = [];
 let reshapeMidMarkers  = [];
 let reshapeLayerGroup  = L.layerGroup().addTo(map);
-let reshapeOrigLayer   = null; // the original survey layer for this lot
+let reshapeOrigLayer   = null;
+let reshapeBoundary    = [];  // original polygon — vertices must stay inside this
 
 function startLotReshape(lotId) {
     // Block during divide
@@ -2416,6 +2417,7 @@ function startLotReshape(lotId) {
     var pts = polygons[0].map(function(c) {
         return Array.isArray(c) ? L.latLng(c[0], c[1]) : L.latLng(c.lat, c.lng);
     });
+    reshapeBoundary = pts.slice(); // store original as clamp boundary
 
     // Dim the original map layer
     if (surveyLayers[survey.id] && surveyLayers[survey.id].lots[lotId]) {
@@ -2478,7 +2480,7 @@ function _addReshapeVertex(pt) {
         _vtxDragDist  = 0;
         _vtxOnDrag    = function(){ if (reshapeOrigLayer) reshapeOrigLayer.setLatLngs(reshapeVtxMarkers.map(function(x){return x.getLatLng();})); };
         _vtxOnDragEnd = _rebuildReshapeDisplay;
-        _vtxClampPoly = null;
+        _vtxClampPoly = reshapeBoundary.length ? reshapeBoundary : null;
         map.dragging.disable();
         L.DomEvent.stop(e);
     });
@@ -2546,6 +2548,7 @@ function cancelLotReshape() {
     reshapeVtxMarkers = [];
     reshapeMidMarkers = [];
     reshapeOrigLayer  = null;
+    reshapeBoundary   = [];
 
     // Restore original layer style
     if (currentLotSurvey && surveyLayers[currentLotSurvey.id]) {
@@ -2858,101 +2861,134 @@ function rebuildPartA_silent() {
 function computePartA(originalPts, otherParts) {
     if (!otherParts.length) return originalPts.slice();
 
-    // Subtract each other part from the original using Sutherland-Hodgman clipping.
-    // We clip the original polygon by the OUTSIDE of each other part (i.e. keep what's outside).
-    // "Outside of polygon P" = complement of P, implemented by inverting the clip edges.
+    // Plot 1 = everything in the original that is NOT claimed by any other part.
+    // We use Weiler-Atherton polygon clipping: walk the subject (original),
+    // when we cross INTO a clip polygon switch to walking that clip polygon in REVERSE
+    // (to trace the shared boundary), then switch back when we exit.
     var result = originalPts.slice();
-
-    otherParts.forEach(function(clipPoly) {
-        if (clipPoly.length < 3) return;
-        result = subtractPolygon(result, clipPoly);
-        if (result.length < 3) { result = originalPts.slice(); return; }
+    otherParts.forEach(function(clip) {
+        if (clip.length < 3) return;
+        var r = weilerAthertonDiff(result, clip);
+        if (r && r.length >= 3) result = r;
     });
-
-    return result.length >= 3 ? result : originalPts.slice();
+    return result;
 }
 
-// Subtract clipPoly from subjectPoly using Sutherland-Hodgman.
-// Returns the part of subjectPoly that lies OUTSIDE clipPoly.
-function subtractPolygon(subject, clip) {
-    // We want subject MINUS clip.
-    // Strategy: collect all subject vertices outside clip,
-    // plus intersection points where subject edges cross clip boundary.
-    if (!subject.length || !clip.length) return subject;
-
-    var output = [];
+// Weiler-Atherton polygon difference: returns subject MINUS clip.
+// subject and clip are arrays of L.latLng.
+function weilerAthertonDiff(subject, clip) {
     var n = subject.length, m = clip.length;
 
-    // For each edge of the clip polygon, keep parts of subject OUTSIDE that edge.
-    // "Outside" for subtraction = on the wrong side of the clip edge.
-    // We process by: for each clip edge, retain subject points that are OUTSIDE the clip.
-    // Then add intersection points.
-
-    // Actually for subtraction, the cleanest approach:
-    // Walk the original polygon boundary. When we enter the clip region, follow the
-    // clip boundary (reversed) until we exit. This is the Greiner-Hormann approach
-    // but simplified for our use case.
-
-    // Simple approach that works for convex clips:
-    // For each clip edge (a→b), keep subject points where the subject is to the RIGHT
-    // (outside) of the clip edge, and add intersection points at crossings.
-    // We invert: clip removes the inside, so keep outside of ALL clip edges = NOT inside clip.
-
-    // Use a point-classification pass: build output by walking subject polygon,
-    // adding vertices that are outside the clip polygon, and inserting intersection
-    // points when crossing the clip boundary.
-
-    var inside = subject.map(function(p) { return pointInPolygon(p, clip); });
-
+    // Build augmented subject list: insert intersection points
+    // Each entry: { pt, isIntersection, entering (bool), tSubj, tClip, clipIdx }
+    var subjPts = [];
     for (var i = 0; i < n; i++) {
-        var curr = subject[i];
-        var next = subject[(i + 1) % n];
-        var currIn = inside[i];
-        var nextIn = inside[(i + 1) % n];
-
-        if (!currIn) {
-            // Current vertex is outside — keep it
-            output.push(curr);
+        var a = subject[i], b = subject[(i+1)%n];
+        subjPts.push({ pt: a, isIntersection: false });
+        // Find intersections with all clip edges
+        var ixs = [];
+        for (var j = 0; j < m; j++) {
+            var c = clip[j], d = clip[(j+1)%m];
+            var ix = segmentIntersectT(a, b, c, d);
+            if (ix) ixs.push({ pt: ix.pt, t: ix.t, clipIdx: j, clipT: ix.u });
         }
+        ixs.sort(function(x,y){ return x.t - y.t; });
+        ixs.forEach(function(ix) {
+            var entering = !pointInPolygon(a, clip); // entering clip if a is outside
+            subjPts.push({ pt: ix.pt, isIntersection: true, entering: entering, clipIdx: ix.clipIdx, clipT: ix.clipT });
+        });
+    }
 
-        if (currIn !== nextIn) {
-            // Edge crosses the clip boundary — find all intersection points with clip edges
-            var intersections = edgeClipIntersections(curr, next, clip);
-            intersections.forEach(function(pt) { output.push(pt); });
+    // If no intersections, return subject if entirely outside, or empty if entirely inside
+    var hasIx = subjPts.some(function(p){ return p.isIntersection; });
+    if (!hasIx) {
+        // Check if subject is entirely inside clip
+        if (pointInPolygon(subject[0], clip)) return []; // entirely clipped away
+        return subject.slice(); // entirely outside, nothing removed
+    }
+
+    // Walk the subject, skipping segments inside the clip
+    var output = [];
+    var inside = pointInPolygon(subject[0], clip);
+    var maxIter = subjPts.length * 2 + m * 2;
+    var iter = 0;
+
+    // Find first exit point (entering=false intersection, meaning we exit clip)
+    // Start from outside the clip
+    var startIdx = 0;
+    for (var k = 0; k < subjPts.length; k++) {
+        if (!subjPts[k].isIntersection && !pointInPolygon(subjPts[k].pt, clip)) {
+            startIdx = k; break;
+        }
+        if (subjPts[k].isIntersection && !subjPts[k].entering) {
+            startIdx = k; break;
         }
     }
+
+    var i2 = startIdx;
+    var onSubject = true;
+    var clipPos = 0;
+    var visited = 0;
+
+    do {
+        var entry = subjPts[i2 % subjPts.length];
+        if (iter++ > maxIter) break;
+
+        if (onSubject) {
+            if (!entry.isIntersection) {
+                if (!pointInPolygon(entry.pt, clip)) {
+                    output.push(entry.pt);
+                }
+            } else if (entry.entering) {
+                // Entering clip — push intersection point and switch to clip (reversed)
+                output.push(entry.pt);
+                // Find position on clip boundary
+                clipPos = entry.clipIdx;
+                onSubject = false;
+            } else {
+                // Exiting clip — push intersection and continue on subject
+                output.push(entry.pt);
+            }
+            i2++;
+        } else {
+            // Walking clip boundary in REVERSE to trace the shared border
+            // Push clip vertices going backwards until we find an exit point back to subject
+            clipPos = ((clipPos - 1) + m) % m;
+            output.push(clip[clipPos]);
+            visited++;
+
+            // Check if we've returned to any exit intersection on the subject
+            var exitFound = false;
+            for (var k2 = 0; k2 < subjPts.length; k2++) {
+                var sp = subjPts[k2];
+                if (sp.isIntersection && !sp.entering && sp.clipIdx === clipPos) {
+                    output.push(sp.pt);
+                    i2 = k2 + 1;
+                    onSubject = true;
+                    exitFound = true;
+                    break;
+                }
+            }
+            if (!exitFound && visited > m + 2) {
+                // Fallback: couldn't find exit, break
+                break;
+            }
+        }
+    } while (i2 % subjPts.length !== startIdx || !onSubject);
 
     return output.length >= 3 ? output : subject.slice();
 }
 
-// Find all intersection points between segment (p1→p2) and all edges of polygon
-function edgeClipIntersections(p1, p2, poly) {
-    var pts = [];
-    var n = poly.length;
-    for (var i = 0; i < n; i++) {
-        var a = poly[i], b = poly[(i+1) % n];
-        var pt = segmentIntersect(p1, p2, a, b);
-        if (pt) pts.push(pt);
-    }
-    // Sort by distance from p1
-    pts.sort(function(x, y) {
-        var dx1 = x.lat - p1.lat, dy1 = x.lng - p1.lng;
-        var dx2 = y.lat - p1.lat, dy2 = y.lng - p1.lng;
-        return (dx1*dx1+dy1*dy1) - (dx2*dx2+dy2*dy2);
-    });
-    return pts;
-}
-
-// Segment intersection: returns L.latLng or null
-function segmentIntersect(p1, p2, p3, p4) {
+// Segment intersection returning t and u parameters
+function segmentIntersectT(p1, p2, p3, p4) {
     var d1lat = p2.lat - p1.lat, d1lng = p2.lng - p1.lng;
     var d2lat = p4.lat - p3.lat, d2lng = p4.lng - p3.lng;
     var denom = d1lat * d2lng - d1lng * d2lat;
-    if (Math.abs(denom) < 1e-12) return null; // parallel
+    if (Math.abs(denom) < 1e-12) return null;
     var t = ((p3.lat - p1.lat) * d2lng - (p3.lng - p1.lng) * d2lat) / denom;
     var u = ((p3.lat - p1.lat) * d1lng - (p3.lng - p1.lng) * d1lat) / denom;
-    if (t >= 0 && t <= 1 && u >= 0 && u <= 1) {
-        return L.latLng(p1.lat + t * d1lat, p1.lng + t * d1lng);
+    if (t > 0 && t < 1 && u >= 0 && u <= 1) {
+        return { pt: L.latLng(p1.lat + t * d1lat, p1.lng + t * d1lng), t: t, u: u };
     }
     return null;
 }
