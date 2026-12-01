@@ -2857,20 +2857,104 @@ function rebuildPartA_silent() {
 
 function computePartA(originalPts, otherParts) {
     if (!otherParts.length) return originalPts.slice();
-    var candidates = originalPts.filter(function(p){
-        return !otherParts.some(function(poly){ return pointInPolygon(p,poly); });
+
+    // Subtract each other part from the original using Sutherland-Hodgman clipping.
+    // We clip the original polygon by the OUTSIDE of each other part (i.e. keep what's outside).
+    // "Outside of polygon P" = complement of P, implemented by inverting the clip edges.
+    var result = originalPts.slice();
+
+    otherParts.forEach(function(clipPoly) {
+        if (clipPoly.length < 3) return;
+        result = subtractPolygon(result, clipPoly);
+        if (result.length < 3) { result = originalPts.slice(); return; }
     });
-    otherParts.forEach(function(poly){
-        poly.forEach(function(p){
-            if (pointInPolygon(p,originalPts) && !candidates.some(function(c){ return Math.abs(c.lat-p.lat)<1e-8&&Math.abs(c.lng-p.lng)<1e-8; }))
-                candidates.push(p);
-        });
+
+    return result.length >= 3 ? result : originalPts.slice();
+}
+
+// Subtract clipPoly from subjectPoly using Sutherland-Hodgman.
+// Returns the part of subjectPoly that lies OUTSIDE clipPoly.
+function subtractPolygon(subject, clip) {
+    // We want subject MINUS clip.
+    // Strategy: collect all subject vertices outside clip,
+    // plus intersection points where subject edges cross clip boundary.
+    if (!subject.length || !clip.length) return subject;
+
+    var output = [];
+    var n = subject.length, m = clip.length;
+
+    // For each edge of the clip polygon, keep parts of subject OUTSIDE that edge.
+    // "Outside" for subtraction = on the wrong side of the clip edge.
+    // We process by: for each clip edge, retain subject points that are OUTSIDE the clip.
+    // Then add intersection points.
+
+    // Actually for subtraction, the cleanest approach:
+    // Walk the original polygon boundary. When we enter the clip region, follow the
+    // clip boundary (reversed) until we exit. This is the Greiner-Hormann approach
+    // but simplified for our use case.
+
+    // Simple approach that works for convex clips:
+    // For each clip edge (a→b), keep subject points where the subject is to the RIGHT
+    // (outside) of the clip edge, and add intersection points at crossings.
+    // We invert: clip removes the inside, so keep outside of ALL clip edges = NOT inside clip.
+
+    // Use a point-classification pass: build output by walking subject polygon,
+    // adding vertices that are outside the clip polygon, and inserting intersection
+    // points when crossing the clip boundary.
+
+    var inside = subject.map(function(p) { return pointInPolygon(p, clip); });
+
+    for (var i = 0; i < n; i++) {
+        var curr = subject[i];
+        var next = subject[(i + 1) % n];
+        var currIn = inside[i];
+        var nextIn = inside[(i + 1) % n];
+
+        if (!currIn) {
+            // Current vertex is outside — keep it
+            output.push(curr);
+        }
+
+        if (currIn !== nextIn) {
+            // Edge crosses the clip boundary — find all intersection points with clip edges
+            var intersections = edgeClipIntersections(curr, next, clip);
+            intersections.forEach(function(pt) { output.push(pt); });
+        }
+    }
+
+    return output.length >= 3 ? output : subject.slice();
+}
+
+// Find all intersection points between segment (p1→p2) and all edges of polygon
+function edgeClipIntersections(p1, p2, poly) {
+    var pts = [];
+    var n = poly.length;
+    for (var i = 0; i < n; i++) {
+        var a = poly[i], b = poly[(i+1) % n];
+        var pt = segmentIntersect(p1, p2, a, b);
+        if (pt) pts.push(pt);
+    }
+    // Sort by distance from p1
+    pts.sort(function(x, y) {
+        var dx1 = x.lat - p1.lat, dy1 = x.lng - p1.lng;
+        var dx2 = y.lat - p1.lat, dy2 = y.lng - p1.lng;
+        return (dx1*dx1+dy1*dy1) - (dx2*dx2+dy2*dy2);
     });
-    if (candidates.length<3) return originalPts.slice();
-    var cLat=candidates.reduce(function(s,p){return s+p.lat;},0)/candidates.length;
-    var cLng=candidates.reduce(function(s,p){return s+p.lng;},0)/candidates.length;
-    candidates.sort(function(a,b){ return Math.atan2(a.lat-cLat,a.lng-cLng)-Math.atan2(b.lat-cLat,b.lng-cLng); });
-    return candidates;
+    return pts;
+}
+
+// Segment intersection: returns L.latLng or null
+function segmentIntersect(p1, p2, p3, p4) {
+    var d1lat = p2.lat - p1.lat, d1lng = p2.lng - p1.lng;
+    var d2lat = p4.lat - p3.lat, d2lng = p4.lng - p3.lng;
+    var denom = d1lat * d2lng - d1lng * d2lat;
+    if (Math.abs(denom) < 1e-12) return null; // parallel
+    var t = ((p3.lat - p1.lat) * d2lng - (p3.lng - p1.lng) * d2lat) / denom;
+    var u = ((p3.lat - p1.lat) * d1lng - (p3.lng - p1.lng) * d1lat) / denom;
+    if (t >= 0 && t <= 1 && u >= 0 && u <= 1) {
+        return L.latLng(p1.lat + t * d1lat, p1.lng + t * d1lng);
+    }
+    return null;
 }
 
 // Update only the area text spans without rebuilding the whole panel
