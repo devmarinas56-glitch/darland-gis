@@ -2276,12 +2276,33 @@ function slicePolygonVertical(pts, lngCut) {
     return [left, right];
 }
 
+// Find the vertical cut lng that gives leftFraction of the total area on the left side
+function findEqualAreaCut(pts, leftFraction) {
+    var bb = polyBounds(pts);
+    var totalArea = polygonAreaSqm(pts);
+    var target = totalArea * leftFraction;
+    var lo = bb.minLng, hi = bb.maxLng;
+    for (var i = 0; i < 40; i++) {
+        var mid = (lo + hi) / 2;
+        var pair = slicePolygonVertical(pts, mid);
+        var leftArea = pair[0].length >= 3 ? polygonAreaSqm(pair[0]) : 0;
+        if (leftArea < target) lo = mid; else hi = mid;
+        if (hi - lo < 1e-9) break;
+    }
+    return (lo + hi) / 2;
+}
+
+// Split polygon into N roughly equal-AREA parts
 function splitIntoN(pts, n) {
-    if (n<=1) return [pts];
-    var bb=polyBounds(pts), step=(bb.maxLng-bb.minLng)/n, parts=[], current=pts.slice();
-    for (var i=1;i<n;i++) {
-        var pair=slicePolygonVertical(current, bb.minLng+step*i);
-        parts.push(pair[0]); current=pair[1];
+    if (n <= 1) return [pts];
+    var parts = [], current = pts.slice();
+    for (var i = 1; i < n; i++) {
+        // We want 1/remaining fraction of current area on the left
+        var fraction = 1 / (n - i + 1);
+        var cut = findEqualAreaCut(current, fraction);
+        var pair = slicePolygonVertical(current, cut);
+        parts.push(pair[0]);
+        current = pair[1];
     }
     parts.push(current);
     return parts;
