@@ -1466,8 +1466,18 @@ function startEditShape(idx) {
             fillOpacity: 1, weight: 2.5, className: 'divide-vertex'
         }).addTo(editShapeLayerGroup);
 
-        var dragging = false;
-        m.on('mousedown touchstart', function(e) { dragging = true; map.dragging.disable(); L.DomEvent.stop(e); });
+        var m = L.circleMarker(pt, {
+            radius: 8, color: '#fff', fillColor: '#ff9800',
+            fillOpacity: 1, weight: 2.5, className: 'divide-vertex'
+        }).addTo(editShapeLayerGroup);
+
+        m.on('mousedown touchstart', function(e) {
+            _vtxDragging  = m;
+            _vtxOnDrag    = rebuildEditShapeDisplay;
+            _vtxClampPoly = null;
+            map.dragging.disable();
+            L.DomEvent.stop(e);
+        });
         m.on('contextmenu', function(e) {
             L.DomEvent.stop(e);
             if (editShapeVtxMarkers.length <= 3) return;
@@ -1477,12 +1487,6 @@ function startEditShape(idx) {
             editShapeLayerGroup.removeLayer(m);
             rebuildEditShapeDisplay();
         });
-        map.on('mousemove touchmove', function(e) {
-            if (!dragging) return;
-            m.setLatLng(e.latlng);
-            rebuildEditShapeDisplay();
-        });
-        map.on('mouseup touchend', function() { if (dragging) { dragging = false; map.dragging.enable(); } });
 
         editShapeVtxMarkers.push(m);
     });
@@ -1518,14 +1522,18 @@ function rebuildEditShapeDisplay() {
         (function(insertAfter) {
             mp.on('click mousedown touchstart', function(e) {
                 L.DomEvent.stop(e);
-                // Insert new vertex after insertAfter
                 var newPt = mp.getLatLng();
                 var newM  = L.circleMarker(newPt, {
                     radius: 8, color: '#fff', fillColor: '#ff9800',
                     fillOpacity: 1, weight: 2.5, className: 'divide-vertex'
                 }).addTo(editShapeLayerGroup);
-                var dragging2 = false;
-                newM.on('mousedown touchstart', function(e2) { dragging2 = true; map.dragging.disable(); L.DomEvent.stop(e2); });
+                newM.on('mousedown touchstart', function(e2) {
+                    _vtxDragging  = newM;
+                    _vtxOnDrag    = rebuildEditShapeDisplay;
+                    _vtxClampPoly = null;
+                    map.dragging.disable();
+                    L.DomEvent.stop(e2);
+                });
                 newM.on('contextmenu', function(e2) {
                     L.DomEvent.stop(e2);
                     if (editShapeVtxMarkers.length <= 3) return;
@@ -1534,12 +1542,6 @@ function rebuildEditShapeDisplay() {
                     editShapeLayerGroup.removeLayer(newM);
                     rebuildEditShapeDisplay();
                 });
-                map.on('mousemove touchmove', function(e2) {
-                    if (!dragging2) return;
-                    newM.setLatLng(e2.latlng);
-                    rebuildEditShapeDisplay();
-                });
-                map.on('mouseup touchend', function() { if (dragging2) { dragging2 = false; map.dragging.enable(); } });
                 editShapeVtxMarkers.splice(insertAfter + 1, 0, newM);
                 rebuildEditShapeDisplay();
             });
@@ -2458,8 +2460,13 @@ function _addReshapeVertex(pt) {
         radius: 8, color: '#fff', fillColor: '#7b1fa2',
         fillOpacity: 1, weight: 2.5, className: 'divide-vertex'
     }).addTo(reshapeLayerGroup);
-    var dragging = false;
-    m.on('mousedown touchstart', function(e) { dragging = true; map.dragging.disable(); L.DomEvent.stop(e); });
+    m.on('mousedown touchstart', function(e) {
+        _vtxDragging  = m;
+        _vtxOnDrag    = _rebuildReshapeDisplay;
+        _vtxClampPoly = null; // reshape has no boundary constraint
+        map.dragging.disable();
+        L.DomEvent.stop(e);
+    });
     m.on('contextmenu', function(e) {
         L.DomEvent.stop(e);
         if (reshapeVtxMarkers.length <= 3) return;
@@ -2469,12 +2476,6 @@ function _addReshapeVertex(pt) {
         reshapeLayerGroup.removeLayer(m);
         _rebuildReshapeDisplay();
     });
-    map.on('mousemove touchmove', function(e) {
-        if (!dragging) return;
-        m.setLatLng(e.latlng);
-        _rebuildReshapeDisplay();
-    });
-    map.on('mouseup touchend', function() { if (dragging) { dragging = false; map.dragging.enable(); } });
     reshapeVtxMarkers.push(m);
     return m;
 }
@@ -2694,25 +2695,39 @@ function splitIntoN(pts, n) {
     return parts;
 }
 
+// ── Shared vertex drag state (one listener for all markers) ──────
+var _vtxDragging    = null;   // the marker currently being dragged
+var _vtxOnDrag      = null;   // its onDrag callback
+var _vtxClampPoly   = null;   // polygon to clamp to (null = no clamp)
+
+map.on('mousemove touchmove', function(e) {
+    if (!_vtxDragging) return;
+    var pt = _vtxClampPoly ? clampToPolygon(e.latlng, _vtxClampPoly) : e.latlng;
+    _vtxDragging.setLatLng(pt);
+    if (_vtxOnDrag) _vtxOnDrag();
+});
+map.on('mouseup touchend', function() {
+    if (_vtxDragging) { _vtxDragging = null; _vtxOnDrag = null; _vtxClampPoly = null; map.dragging.enable(); }
+});
+
 // ── Vertex dragging ───────────────────────────────────────────
-function makeDraggableVertex(latlng, color, markerArray, onDrag) {
+function makeDraggableVertex(latlng, color, markerArray, onDrag, clampPoly) {
     var marker = L.circleMarker(latlng, {
         radius:8, color:'#fff', fillColor:color, fillOpacity:1, weight:2.5, className:'divide-vertex'
     }).addTo(map);
-    var dragging = false;
-    marker.on('mousedown touchstart', function(e){ dragging=true; map.dragging.disable(); L.DomEvent.stop(e); });
+    marker.on('mousedown touchstart', function(e){
+        _vtxDragging  = marker;
+        _vtxOnDrag    = onDrag;
+        _vtxClampPoly = clampPoly || divideOriginalLatlngs || null;
+        map.dragging.disable();
+        L.DomEvent.stop(e);
+    });
     marker.on('contextmenu', function(e){
         L.DomEvent.stop(e);
         var idx=markerArray.indexOf(marker);
         if (idx===-1||markerArray.length<=3) return;
         markerArray.splice(idx,1); map.removeLayer(marker); onDrag();
     });
-    map.on('mousemove touchmove', function(e){
-        if (!dragging) return;
-        var clamped=clampToPolygon(e.latlng, divideOriginalLatlngs);
-        marker.setLatLng(clamped); onDrag();
-    });
-    map.on('mouseup touchend', function(){ if(dragging){dragging=false;map.dragging.enable();} });
     return marker;
 }
 
@@ -2720,11 +2735,9 @@ function makeMidpointMarker(pt, color, markerArray, insertAfterIdx, onInsert) {
     var m = L.circleMarker(pt, {
         radius: 7, color: color, fillColor: '#fff',
         fillOpacity: 1, weight: 2.5, opacity: 1, className: 'divide-vertex',
-        // Slightly transparent to distinguish from full vertices
         interactive: true
     }).addTo(map);
     m._isMidpoint = true;
-    // Use a + icon inside to signal "add point here"
     m.on('mousedown touchstart click', function(e) {
         L.DomEvent.stop(e);
         onInsert(m.getLatLng(), insertAfterIdx);
