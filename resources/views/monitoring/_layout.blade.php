@@ -147,20 +147,13 @@
 
     <div class="sb-workspace-label">Monitoring Workspace</div>
 
-    <!-- System switcher -->
+    <!-- System indicator -->
     <div class="sb-section-label">GIS Monitoring</div>
     <div class="sys-chips">
-        <a href="https://dar-file-management-system.onrender.com/monitoring" class="sys-chip inactive">
-            <i class="fas fa-folder-open"></i>
-            <div>
-                <div>File Management</div>
-                <div class="sys-chip-sub">Files, documents, reports</div>
-            </div>
-        </a>
         <div class="sys-chip active">
             <i class="fas fa-map-marked-alt"></i>
             <div>
-                <div>+ GIS Monitoring</div>
+                <div>GIS Monitoring</div>
                 <div class="sys-chip-sub">Map, land parcels, GIS reports</div>
             </div>
         </div>

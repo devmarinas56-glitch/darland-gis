@@ -1547,7 +1547,7 @@ function rebuildEditShapeDisplay() {
         mp._isMidpoint = true;
         (function(insertAfter) {
             var _fired = false;
-            mp.on('click', function(e) {
+            mp.on('dblclick', function(e) {
                 L.DomEvent.stop(e);
                 if (_fired || _vtxDidDrag) return;
                 _fired = true;
@@ -2513,7 +2513,7 @@ function startLotReshape(lotId) {
             '<div class="lot-edit-form" style="margin-top:8px;background:#f3e5f5;border:1.5px solid #ce93d8;border-radius:8px;padding:10px 12px">' +
             '<div style="font-size:12px;font-weight:700;color:#7b1fa2;margin-bottom:6px"><i class="fas fa-vector-square" style="margin-right:5px"></i>Reshaping Lot ' + lot.lot_number + '</div>' +
             '<div style="font-size:11px;color:#555;margin-bottom:8px">' +
-            '<b>Drag</b> corners to move · <b>Right-click</b> a corner to remove it · <b>Click midpoint dots</b> to add corners' +
+            '<b>Drag</b> corners to move · <b>Right-click</b> a corner to remove it · <b>Double-click midpoint dots</b> to add corners' +
             '</div>' +
             '<div id="reshape-area-' + lotId + '" style="font-size:11px;color:#7b1fa2;font-weight:600;margin-bottom:8px">' +
             Math.round(polygonAreaSqm(pts)).toLocaleString() + ' sqm' +
@@ -2590,7 +2590,7 @@ function _rebuildReshapeDisplay() {
         mp._isMidpoint = true;
         (function(insertAfter) {
             var _fired = false;
-            mp.on('click', function(e) {
+            mp.on('dblclick', function(e) {
                 L.DomEvent.stop(e);
                 if (_fired || _vtxDidDrag) return;
                 _fired = true;
@@ -2858,7 +2858,8 @@ function makeMidpointMarker(pt, color, markerArray, insertAfterIdx, onInsert) {
     }).addTo(divideMarkerLG);
     m._isMidpoint = true;
     var _fired = false;
-    m.on('click', function(e) {
+    // Double-click to add a vertex (single click only drags existing vertices)
+    m.on('dblclick', function(e) {
         L.DomEvent.stop(e);
         if (_fired || _vtxDidDrag) return;
         _fired = true;
@@ -3051,6 +3052,12 @@ function selectDividePart(partIdx) {
     // Build handles for newly active part
     var arr = [], color = DIVIDE_COLORS[partIdx%DIVIDE_COLORS.length];
     var pts  = dividePartMarkers[partIdx] || [];
+    // If this part hasn't been edited yet (still has the raw slice vertices from splitIntoN),
+    // convert it to exactly 4 movable corner vertices for immediate usability
+    if (pts.length > 4 || pts.length < 3) {
+        pts = getInitialFourVertices(pts, divideOriginalLatlngs);
+        dividePartMarkers[partIdx] = pts;
+    }
     pts.forEach(function(pt){
         var m = makeDraggableVertex(pt, color, arr, partIdx);
         arr.push(m);
@@ -3105,8 +3112,8 @@ function renderDividePanel(lotId) {
         '<div class="divide-panel">' +
         '<div class="divide-panel-title"><i class="fas fa-cut" style="margin-right:6px"></i>Dividing into '+divideTotalParts+' Plots</div>' +
         '<div style="font-size:11px;color:#555;background:#f5f5f5;border-radius:7px;padding:7px 10px;margin-bottom:10px;line-height:1.6">' +
-        '<span style="color:#1a2744;font-weight:700">● Filled circle</span> = corner — drag to reshape<br>' +
-        '<span style="color:#1a2744;font-weight:700">○ Hollow circle</span> = midpoint — click to add corner here<br>' +
+        '<span style="color:#1a2744;font-weight:700">● Filled circle</span> = corner — <strong>drag</strong> to reshape<br>' +
+        '<span style="color:#1a2744;font-weight:700">○ Hollow circle</span> = midpoint — <strong>double-click</strong> to add corner here<br>' +
         '<span style="color:#555">Right-click a corner to remove it (min 3)</span>' +
         '</div>' +
         '<div style="margin-bottom:10px">'+partsHtml+'</div>' +
@@ -3215,6 +3222,30 @@ function confirmDivideCount(lotId) {
     startDivideWithCount(lotId, count);
 }
 
+// Generate exactly 4 corner vertices from a polygon slice, clamped to the original boundary.
+// Returns the 4 corners of the slice's bounding box, each projected onto the nearest
+// point inside the original boundary.
+function getInitialFourVertices(slicePts, originalPts) {
+    if (!slicePts || slicePts.length < 3) {
+        // Fallback: use 4 corners of original bounding box
+        slicePts = originalPts;
+    }
+    var bb = polyBounds(slicePts);
+    var latPad = (bb.maxLat - bb.minLat) * 0.05;
+    var lngPad = (bb.maxLng - bb.minLng) * 0.05;
+    // 4 corners: TL, TR, BR, BL
+    var candidates = [
+        L.latLng(bb.maxLat - latPad, bb.minLng + lngPad),
+        L.latLng(bb.maxLat - latPad, bb.maxLng - lngPad),
+        L.latLng(bb.minLat + latPad, bb.maxLng - lngPad),
+        L.latLng(bb.minLat + latPad, bb.minLng + lngPad),
+    ];
+    // Clamp each corner to stay inside the original polygon boundary
+    return candidates.map(function(pt) {
+        return clampToPolygon(pt, originalPts);
+    });
+}
+
 function startDivideWithCount(lotId, count) {
     divideTotalParts      = count;
     divideActiveSublotIdx = 1;
@@ -3266,12 +3297,14 @@ function startDivideWithCount(lotId, count) {
         dividePartMidpts[i]     = [];
     }
 
-    // Build handles for Plot 2 (index 1) immediately
+    // Build handles for Plot 2 (index 1) immediately — always start with exactly 4 vertices
     var arr=[], color=DIVIDE_COLORS[1%DIVIDE_COLORS.length];
-    dividePartMarkers[1].forEach(function(pt){
+    var initialPts = getInitialFourVertices(dividePartMarkers[1], divideOriginalLatlngs);
+    initialPts.forEach(function(pt){
         var m=makeDraggableVertex(pt, color, arr, 1);
         arr.push(m);
     });
+    dividePartMarkers[1] = initialPts; // update stored markers to the 4-vertex set
     dividePartVtxMarkers[1] = arr;
     dividePartMidpts[1]     = [];
 
