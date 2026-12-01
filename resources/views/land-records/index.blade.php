@@ -72,8 +72,8 @@
         .lot-detail-row:last-child { border-bottom:none; }
         .lot-detail-label { color:#888; }
         .lot-detail-val { font-weight:600; color:#222; }
-        .lot-action-bar { display:flex; gap:6px; margin-top:10px; }
-        .lot-action-btn { flex:1; padding:8px 6px; border:none; border-radius:7px; cursor:pointer; font-size:12px; font-weight:700; display:flex; align-items:center; justify-content:center; gap:5px; transition:opacity 0.15s; }
+        .lot-action-bar { display:grid; grid-template-columns:1fr 1fr; gap:5px; margin-top:10px; }
+        .lot-action-btn { padding:6px 8px; border:none; border-radius:7px; cursor:pointer; font-size:11.5px; font-weight:600; display:flex; align-items:center; justify-content:center; gap:4px; transition:opacity 0.15s; white-space:nowrap; }
         .lot-action-btn:hover { opacity:0.85; }
         .lat-edit   { background:#e3f2fd; color:#1565c0; }
         .lat-attach { background:#e8f5e9; color:#2e7d32; }
@@ -2247,12 +2247,12 @@ function showLotDetailPanel(lot, container) {
     }
 
     const actionBar = isAdmin
-        ? '<div class="lot-action-bar" style="margin-top:10px">' +
+        ? '<div class="lot-action-bar">' +
           '<button class="lot-action-btn lat-edit"   onclick="showLotEditForm(' + lot.id + ')"><i class="fas fa-pencil-alt"></i> Edit</button>' +
           '<button class="lot-action-btn lat-attach" onclick="showLotAttachPanel(' + lot.id + ')"><i class="fas fa-paperclip"></i> Attach</button>' +
-          '<button class="lot-action-btn" style="background:#f3e5f5;color:#7b1fa2;border-color:#ce93d8" onclick="startLotReshape(' + lot.id + ')"><i class="fas fa-vector-square"></i> Reshape</button>' +
+          '<button class="lot-action-btn" style="background:#f3e5f5;color:#7b1fa2;border:1px solid #ce93d8" onclick="startLotReshape(' + lot.id + ')"><i class="fas fa-vector-square"></i> Reshape</button>' +
           '<button class="lot-action-btn lat-divide" onclick="startInlineDivide(' + lot.id + ')"><i class="fas fa-cut"></i> Divide</button>' +
-          '<button class="lot-action-btn" style="background:#ffebee;color:#e53935;border-color:#ffcdd2" onclick="deleteLot(' + lot.id + ',\'' + escJs('Lot ' + lot.lot_number) + '\')"><i class="fas fa-trash"></i> Delete</button>' +
+          '<button class="lot-action-btn" style="background:#ffebee;color:#e53935;border:1px solid #ffcdd2;grid-column:1/-1" onclick="deleteLot(' + lot.id + ',\'' + escJs('Lot ' + lot.lot_number) + '\')"><i class="fas fa-trash"></i> Delete Plot</button>' +
           '</div>'
         : '';
 
