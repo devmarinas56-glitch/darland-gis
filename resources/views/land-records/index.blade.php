@@ -1520,8 +1520,11 @@ function rebuildEditShapeDisplay() {
         }).addTo(editShapeLayerGroup);
         mp._isMidpoint = true;
         (function(insertAfter) {
-            mp.on('click mousedown touchstart', function(e) {
+            var _fired = false;
+            mp.on('click', function(e) {
                 L.DomEvent.stop(e);
+                if (_fired) return;
+                _fired = true;
                 var newPt = mp.getLatLng();
                 var newM  = L.circleMarker(newPt, {
                     radius: 8, color: '#fff', fillColor: '#ff9800',
@@ -2508,8 +2511,11 @@ function _rebuildReshapeDisplay() {
         }).addTo(reshapeLayerGroup);
         mp._isMidpoint = true;
         (function(insertAfter) {
-            mp.on('click mousedown touchstart', function(e) {
+            var _fired = false;
+            mp.on('click', function(e) {
                 L.DomEvent.stop(e);
+                if (_fired) return;
+                _fired = true;
                 var newM = _addReshapeVertex(mp.getLatLng());
                 // Move to correct position: splice after insertAfter
                 var curIdx = reshapeVtxMarkers.indexOf(newM);
@@ -2738,8 +2744,11 @@ function makeMidpointMarker(pt, color, markerArray, insertAfterIdx, onInsert) {
         interactive: true
     }).addTo(map);
     m._isMidpoint = true;
-    m.on('mousedown touchstart click', function(e) {
+    var _fired = false;
+    m.on('click', function(e) {
         L.DomEvent.stop(e);
+        if (_fired) return;
+        _fired = true;
         onInsert(m.getLatLng(), insertAfterIdx);
     });
     return m;
