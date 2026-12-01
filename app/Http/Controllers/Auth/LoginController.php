@@ -21,30 +21,20 @@ class LoginController extends Controller
             'password' => ['required'],
         ]);
 
-        if (Auth::attempt($credentials)) {
+        if (Auth::attempt($credentials, true)) {
             $request->session()->regenerate();
             $user = Auth::user();
 
-            // FMS roles → SSO-redirect to File Management System
-            $fmsRoles = ['fms', 'ajdp', 'ltsp', 'arbdsp', 'program_officer', 'planning_officer'];
+            // FMS roles and monitoring → signed redirect to File Management System
+            $fmsRoles = ['fms', 'ajdp', 'ltsp', 'arbdsp', 'program_officer', 'planning_officer', 'monitoring'];
             if (in_array(strtolower($user->role), $fmsRoles)) {
-                // Build a short-lived signed token: base64(email|timestamp|hmac)
                 $email     = $user->email;
                 $ts        = time();
                 $secret    = env('SSO_SECRET', 'dar-pangasinan-sso-2026-shared-secret');
                 $signature = hash_hmac('sha256', $email . '|' . $ts, $secret);
                 $token     = base64_encode($email . '|' . $ts . '|' . $signature);
 
-                Auth::logout();
-                $request->session()->invalidate();
-                $request->session()->regenerateToken();
-
                 return redirect('https://dar-file-management-system.onrender.com/sso?token=' . urlencode($token));
-            }
-
-            // Monitoring role → GIS monitoring portal
-            if ($user->role === 'monitoring') {
-                return redirect()->route('monitoring.overview');
             }
 
             // GIS users (admin, user) → GIS dashboard
