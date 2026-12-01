@@ -98,8 +98,9 @@ Route::middleware(['auth'])->prefix('monitoring')->name('monitoring.')->group(fu
     Route::get('/',          [\App\Http\Controllers\MonitoringController::class, 'overview'])->name('overview');
     Route::get('/parcels',   [\App\Http\Controllers\MonitoringController::class, 'parcels'])->name('parcels');
     Route::get('/activity',  [\App\Http\Controllers\MonitoringController::class, 'activity'])->name('activity');
-    Route::get('/reports',   [\App\Http\Controllers\MonitoringController::class, 'reports'])->name('reports');
-    Route::get('/analytics', [\App\Http\Controllers\MonitoringController::class, 'analytics'])->name('analytics');
+    Route::get('/reports',       [\App\Http\Controllers\MonitoringController::class, 'reports'])->name('reports');
+    Route::get('/analytics',     [\App\Http\Controllers\MonitoringController::class, 'analytics'])->name('analytics');
+    Route::get('/land-report',   [\App\Http\Controllers\MonitoringController::class, 'generateReport'])->name('land-report');
 });
 // Registration disabled — admin creates accounts
 // Route::get('/register', ...)

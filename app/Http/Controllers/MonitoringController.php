@@ -211,7 +211,90 @@ class MonitoringController extends Controller
         ));
     }
 
-    // -- Login -----------------------------------------------------
+    // ── Generate Land Report ─────────────────────────────────────
+    public function generateReport(Request $request)
+    {
+        $this->requireMonitoring();
+
+        $municipality = trim($request->input('municipality', ''));
+        $barangay     = trim($request->input('barangay', ''));
+        $landType     = trim($request->input('land_type', ''));
+        $minAreaHa    = $request->input('min_area_ha', null);
+        $maxAreaHa    = $request->input('max_area_ha', null);
+        $dateFrom     = $request->input('date_from', null);
+        $dateTo       = $request->input('date_to', null);
+        $search       = trim($request->input('search', ''));
+
+        $surveys = $this->getSurveys();
+
+        // Apply filters
+        if ($municipality) {
+            $surveys = $surveys->filter(fn($s) =>
+                strtolower($s->municipality) === strtolower($municipality));
+        }
+        if ($barangay) {
+            $surveys = $surveys->filter(fn($s) =>
+                str_contains(strtolower($s->barangay), strtolower($barangay)));
+        }
+        if ($landType) {
+            $surveys = $surveys->filter(fn($s) =>
+                in_array($landType, $s->land_types ?? []));
+        }
+        if ($minAreaHa !== null && $minAreaHa !== '') {
+            $surveys = $surveys->filter(fn($s) => $s->area_ha >= floatval($minAreaHa));
+        }
+        if ($maxAreaHa !== null && $maxAreaHa !== '') {
+            $surveys = $surveys->filter(fn($s) => $s->area_ha <= floatval($maxAreaHa));
+        }
+        if ($dateFrom) {
+            $surveys = $surveys->filter(fn($s) => $s->date_registered >= $dateFrom);
+        }
+        if ($dateTo) {
+            $surveys = $surveys->filter(fn($s) => $s->date_registered <= $dateTo);
+        }
+        if ($search) {
+            $q = strtolower($search);
+            $surveys = $surveys->filter(fn($s) =>
+                str_contains(strtolower($s->lsn), $q) ||
+                str_contains(strtolower($s->original_owner), $q) ||
+                str_contains(strtolower($s->municipality), $q) ||
+                str_contains(strtolower($s->barangay), $q) ||
+                $s->lot_owners->contains(fn($o) => str_contains(strtolower($o), $q))
+            );
+        }
+
+        $surveys = $surveys->values();
+
+        // Summary stats for the filtered set
+        $totalSurveys  = $surveys->count();
+        $totalAreaHa   = round($surveys->sum('area_ha'), 4);
+        $totalLots     = $surveys->sum('lot_count');
+        $validated     = $surveys->where('status', 'validated')->count();
+        $forReview     = $surveys->where('status', 'for_review')->count();
+        $pending       = $surveys->where('status', 'pending')->count();
+
+        // Municipality breakdown of filtered results
+        $byMuni = $surveys->groupBy('municipality')->map(fn($g) => [
+            'municipality' => $g->first()->municipality,
+            'surveys'      => $g->count(),
+            'lots'         => $g->sum('lot_count'),
+            'area_ha'      => round($g->sum('area_ha'), 4),
+        ])->sortByDesc('surveys')->values();
+
+        // All available municipalities for filter dropdown
+        $allMunis = $this->getSurveys()->pluck('municipality')->filter()->unique()->sort()->values();
+
+        $filters = compact('municipality','barangay','landType','minAreaHa','maxAreaHa','dateFrom','dateTo','search');
+        $generated = $request->hasAny(['municipality','barangay','land_type','min_area_ha','max_area_ha','date_from','date_to','search']);
+
+        return view('monitoring.gis-land-report', compact(
+            'surveys','totalSurveys','totalAreaHa','totalLots',
+            'validated','forReview','pending','byMuni','allMunis',
+            'filters','generated'
+        ));
+    }
+
+    // ── Login ─────────────────────────────────────────────────────
     public function showLogin()
     {
         if (Auth::check() && Auth::user()->role === 'monitoring') {
