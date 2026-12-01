@@ -54,7 +54,16 @@ class LoginController extends Controller
                 $signature = hash_hmac('sha256', $email . '|' . $ts . '|' . $fmsRole, $secret);
                 $token = base64_encode($email . '|' . $ts . '|' . $fmsRole . '|' . $signature);
 
-                return redirect('https://dar-file-management-system.onrender.com/sso?token=' . urlencode($token));
+                $action = 'https://dar-file-management-system.onrender.com/sso';
+                return response(
+                    '<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Opening File Management</title></head>'
+                    . '<body><form id="fms-sso" method="POST" action="' . htmlspecialchars($action) . '">'
+                    . '<input type="hidden" name="token" value="' . htmlspecialchars($token) . '">'
+                    . '</form><script>document.getElementById("fms-sso").submit();</script>'
+                    . '</body></html>',
+                    200,
+                    ['Cache-Control' => 'no-store, no-cache, must-revalidate, max-age=0']
+                );
             }
 
             // GIS users (admin, user) → GIS dashboard
