@@ -1325,6 +1325,7 @@ function undoLastPoint() {
 map.on('click', function(e) {
     if (divideActive) return;
     if (editShapeIdx !== null) return; // don't add draw points while editing a shape
+    if (reshapeLotId !== null) return; // don't add draw points while reshaping a saved lot
     if (!drawingActive || currentMode !== 'draw') return;
     clearTimeout(drawClickTimer);
     drawClickTimer = setTimeout(() => {
@@ -1337,6 +1338,7 @@ map.on('click', function(e) {
 map.on('dblclick', function(e) {
     if (divideActive) return;
     if (editShapeIdx !== null) return;
+    if (reshapeLotId !== null) return;
     if (!drawingActive || currentMode !== 'draw') return;
     // Cancel the pending single-click
     clearTimeout(drawClickTimer);
@@ -2248,6 +2250,7 @@ function showLotDetailPanel(lot, container) {
         ? '<div class="lot-action-bar" style="margin-top:10px">' +
           '<button class="lot-action-btn lat-edit"   onclick="showLotEditForm(' + lot.id + ')"><i class="fas fa-pencil-alt"></i> Edit</button>' +
           '<button class="lot-action-btn lat-attach" onclick="showLotAttachPanel(' + lot.id + ')"><i class="fas fa-paperclip"></i> Attach</button>' +
+          '<button class="lot-action-btn" style="background:#f3e5f5;color:#7b1fa2;border-color:#ce93d8" onclick="startLotReshape(' + lot.id + ')"><i class="fas fa-vector-square"></i> Reshape</button>' +
           '<button class="lot-action-btn lat-divide" onclick="startInlineDivide(' + lot.id + ')"><i class="fas fa-cut"></i> Divide</button>' +
           '<button class="lot-action-btn" style="background:#ffebee;color:#e53935;border-color:#ffcdd2" onclick="deleteLot(' + lot.id + ',\'' + escJs('Lot ' + lot.lot_number) + '\')"><i class="fas fa-trash"></i> Delete</button>' +
           '</div>'
@@ -2273,6 +2276,8 @@ function showLotDetailPanel(lot, container) {
 }
 
 function closeLotDetail(lotId) {
+    // Cancel any active reshape
+    if (reshapeLotId === lotId) cancelLotReshape();
     // Reset map style
     if (currentLotSurvey && surveyLayers[currentLotSurvey.id]?.lots?.[lotId]) {
         surveyLayers[currentLotSurvey.id].lots[lotId].forEach(l => {
@@ -2363,6 +2368,216 @@ function showLotAttachPanel(lotId) {
     loadLotAttachments(lotId);
 }
 
+// ══════════════════════════════════════════════════════════════
+// RESHAPE EXISTING LOT
+// ══════════════════════════════════════════════════════════════
+let reshapeLotId       = null;
+let reshapeVtxMarkers  = [];
+let reshapeMidMarkers  = [];
+let reshapeLayerGroup  = L.layerGroup().addTo(map);
+let reshapeOrigLayer   = null; // the original survey layer for this lot
+
+function startLotReshape(lotId) {
+    // Block during divide
+    if (divideActive || divideCurrentLotId) {
+        showAlert('error', 'Finish or cancel the divide first.'); return;
+    }
+    // Cancel any previous reshape
+    if (reshapeLotId !== null) cancelLotReshape();
+
+    const survey = currentLotSurvey;
+    const lot    = (survey ? survey.lots || [] : []).find(l => l.id === lotId);
+    if (!lot) return;
+
+    // Parse polygons
+    var polygons = [];
+    if (Array.isArray(lot.polygons)) polygons = lot.polygons;
+    else { try { polygons = JSON.parse(lot.polygons || '[]'); } catch(e) {} }
+    if (!polygons.length || polygons[0].length < 3) {
+        showAlert('error', 'This lot has no drawn polygon to reshape.');
+        return;
+    }
+
+    reshapeLotId = lotId;
+    var pts = polygons[0].map(function(c) {
+        return Array.isArray(c) ? L.latLng(c[0], c[1]) : L.latLng(c.lat, c.lng);
+    });
+
+    // Dim the original map layer
+    if (surveyLayers[survey.id] && surveyLayers[survey.id].lots[lotId]) {
+        surveyLayers[survey.id].lots[lotId].forEach(function(l) {
+            if (l.setStyle) l.setStyle({ opacity: 0.25, fillOpacity: 0.05 });
+        });
+    }
+
+    // Build editable polygon on separate layer group
+    reshapeLayerGroup.clearLayers();
+    reshapeVtxMarkers = [];
+    reshapeMidMarkers = [];
+
+    var editPoly = L.polygon(pts, {
+        color: '#7b1fa2', fillColor: '#7b1fa2', fillOpacity: 0.2, weight: 2
+    }).addTo(reshapeLayerGroup);
+    reshapeOrigLayer = editPoly;
+
+    pts.forEach(function(pt) {
+        _addReshapeVertex(pt);
+    });
+
+    _rebuildReshapeDisplay();
+
+    // Show panel inside subpanel
+    var sub = document.getElementById('lot-subpanel-' + lotId);
+    if (sub) {
+        sub.innerHTML =
+            '<div class="lot-edit-form" style="margin-top:8px;background:#f3e5f5;border:1.5px solid #ce93d8;border-radius:8px;padding:10px 12px">' +
+            '<div style="font-size:12px;font-weight:700;color:#7b1fa2;margin-bottom:6px"><i class="fas fa-vector-square" style="margin-right:5px"></i>Reshaping Lot ' + lot.lot_number + '</div>' +
+            '<div style="font-size:11px;color:#555;margin-bottom:8px">' +
+            '<b>Drag</b> corners to move · <b>Right-click</b> a corner to remove it · <b>Click midpoint dots</b> to add corners' +
+            '</div>' +
+            '<div id="reshape-area-' + lotId + '" style="font-size:11px;color:#7b1fa2;font-weight:600;margin-bottom:8px">' +
+            Math.round(polygonAreaSqm(pts)).toLocaleString() + ' sqm' +
+            '</div>' +
+            '<div style="display:flex;gap:8px">' +
+            '<button onclick="cancelLotReshape()" style="flex:1;padding:7px;background:#f5f5f5;color:#555;border:none;border-radius:7px;cursor:pointer;font-size:12px">Cancel</button>' +
+            '<button onclick="saveLotReshape(' + lotId + ')" style="flex:1;padding:7px;background:#7b1fa2;color:white;border:none;border-radius:7px;cursor:pointer;font-size:12px;font-weight:700"><i class="fas fa-save" style="margin-right:5px"></i>Save Shape</button>' +
+            '</div></div>';
+    }
+
+    map.getContainer().style.cursor = 'crosshair';
+    document.getElementById('mapHint').innerHTML =
+        '<i class="fas fa-vector-square" style="color:#7b1fa2"></i> Drag corners · Right-click to remove · Click midpoints to add · <strong>Save Shape</strong> when done.';
+    document.getElementById('mapHint').classList.remove('hide');
+
+    try { map.fitBounds(editPoly.getBounds(), { padding: [60, 60] }); } catch(e) {}
+}
+
+function _addReshapeVertex(pt) {
+    var m = L.circleMarker(pt, {
+        radius: 8, color: '#fff', fillColor: '#7b1fa2',
+        fillOpacity: 1, weight: 2.5, className: 'divide-vertex'
+    }).addTo(reshapeLayerGroup);
+    var dragging = false;
+    m.on('mousedown touchstart', function(e) { dragging = true; map.dragging.disable(); L.DomEvent.stop(e); });
+    m.on('contextmenu', function(e) {
+        L.DomEvent.stop(e);
+        if (reshapeVtxMarkers.length <= 3) return;
+        var idx = reshapeVtxMarkers.indexOf(m);
+        if (idx === -1) return;
+        reshapeVtxMarkers.splice(idx, 1);
+        reshapeLayerGroup.removeLayer(m);
+        _rebuildReshapeDisplay();
+    });
+    map.on('mousemove touchmove', function(e) {
+        if (!dragging) return;
+        m.setLatLng(e.latlng);
+        _rebuildReshapeDisplay();
+    });
+    map.on('mouseup touchend', function() { if (dragging) { dragging = false; map.dragging.enable(); } });
+    reshapeVtxMarkers.push(m);
+    return m;
+}
+
+function _rebuildReshapeDisplay() {
+    // Remove old midpoints
+    reshapeMidMarkers.forEach(function(m) { reshapeLayerGroup.removeLayer(m); });
+    reshapeMidMarkers = [];
+
+    var pts = reshapeVtxMarkers.map(function(m) { return m.getLatLng(); });
+
+    // Update the editable polygon
+    if (reshapeOrigLayer) reshapeOrigLayer.setLatLngs(pts);
+
+    // Update area label
+    if (reshapeLotId !== null) {
+        var areaEl = document.getElementById('reshape-area-' + reshapeLotId);
+        if (areaEl && pts.length >= 3) {
+            areaEl.textContent = Math.round(polygonAreaSqm(pts)).toLocaleString() + ' sqm · ' + (polygonAreaSqm(pts)/10000).toFixed(4) + ' ha';
+        }
+    }
+
+    // Build midpoint markers on every edge
+    pts.forEach(function(pt, i) {
+        var next = pts[(i + 1) % pts.length];
+        var mid  = L.latLng((pt.lat + next.lat) / 2, (pt.lng + next.lng) / 2);
+        var mp   = L.circleMarker(mid, {
+            radius: 5, color: '#7b1fa2', fillColor: '#fff',
+            fillOpacity: 0.9, weight: 2, opacity: 0.8, className: 'divide-vertex'
+        }).addTo(reshapeLayerGroup);
+        mp._isMidpoint = true;
+        (function(insertAfter) {
+            mp.on('click mousedown touchstart', function(e) {
+                L.DomEvent.stop(e);
+                var newM = _addReshapeVertex(mp.getLatLng());
+                // Move to correct position: splice after insertAfter
+                var curIdx = reshapeVtxMarkers.indexOf(newM);
+                reshapeVtxMarkers.splice(curIdx, 1);
+                reshapeVtxMarkers.splice(insertAfter + 1, 0, newM);
+                _rebuildReshapeDisplay();
+            });
+        })(i);
+        reshapeMidMarkers.push(mp);
+    });
+}
+
+function cancelLotReshape() {
+    if (reshapeLotId === null) return;
+    reshapeLayerGroup.clearLayers();
+    reshapeVtxMarkers = [];
+    reshapeMidMarkers = [];
+    reshapeOrigLayer  = null;
+
+    // Restore original layer style
+    if (currentLotSurvey && surveyLayers[currentLotSurvey.id]) {
+        Object.values(surveyLayers[currentLotSurvey.id].lots).forEach(function(layers) {
+            layers.forEach(function(l) { if (l.setStyle) l.setStyle({ opacity:1, fillOpacity:0.3 }); });
+        });
+    }
+
+    var sub = document.getElementById('lot-subpanel-' + reshapeLotId);
+    if (sub) sub.innerHTML = '';
+
+    reshapeLotId = null;
+    map.getContainer().style.cursor = '';
+    document.getElementById('mapHint').classList.add('hide');
+}
+
+async function saveLotReshape(lotId) {
+    var pts = reshapeVtxMarkers.map(function(m) { return m.getLatLng(); });
+    if (pts.length < 3) { showAlert('error', 'Need at least 3 corners.'); return; }
+
+    var area = polygonAreaSqm(pts);
+    var polygon = pts.map(function(p) { return [p.lat, p.lng]; });
+
+    var btn = document.querySelector('#lot-subpanel-' + lotId + ' button[onclick*="saveLotReshape"]');
+    if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
+
+    try {
+        var survey = currentLotSurvey;
+        var lot    = (survey ? survey.lots || [] : []).find(function(l) { return l.id === lotId; });
+        var res    = await apiFetch('/api/lots/' + lotId, 'PUT', {
+            lot_number: lot ? lot.lot_number : 1,
+            owner_name: lot ? lot.owner_name : '',
+            land_type:  lot ? lot.land_type  : 'agricultural',
+            notes:      lot ? lot.notes      : '',
+            polygon:    polygon,
+            area:       Math.round(area * 100) / 100,
+        });
+        if (res.success) {
+            cancelLotReshape();
+            await loadSurveys();
+            var updated = allSurveys.find(function(s) { return s.id === (survey ? survey.id : 0); });
+            if (updated) showSurveyDetail(updated, lotId);
+            showAlert('success', 'Lot shape saved.');
+        } else {
+            showAlert('error', res.message || 'Failed to save.');
+            if (btn) { btn.disabled = false; btn.textContent = 'Save Shape'; }
+        }
+    } catch(e) {
+        showAlert('error', e.message);
+        if (btn) { btn.disabled = false; btn.textContent = 'Save Shape'; }
+    }
+}
 
 function pointInPolygon(point, polygon) {
     // Ray-casting algorithm
