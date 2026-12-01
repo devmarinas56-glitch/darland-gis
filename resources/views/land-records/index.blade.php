@@ -3096,17 +3096,16 @@ function startDivideWithCount(lotId, count) {
 function cleanupDivideLayers() {
     if (divideBoundaryLayer) { map.removeLayer(divideBoundaryLayer); divideBoundaryLayer=null; }
     dividePartLayers.forEach(function(l){ if(l)map.removeLayer(l); });
-    divideMarkerLG.clearLayers(); // removes all vertex and midpoint markers at once
+    divideMarkerLG.clearLayers();
     dividePartLayers=[]; dividePartMarkers=[]; dividePartVtxMarkers=[]; dividePartMidpts=[];
-    divideEditMarkers=[]; divideActiveSublotIdx=null;
-    // Note: divideOriginalLatlngs is intentionally NOT cleared here —
-    // it is set by startInlineDivide before cleanupDivideLayers is called,
-    // and startDivideWithCount needs it intact after cleanup.
+    divideEditMarkers=[];
+    // Note: divideActiveSublotIdx is NOT reset here — caller sets it before/after cleanup
 }
 
 function cancelInlineDivide(lotId) {
     setDivideMode(false);
     cleanupDivideLayers();
+    divideActiveSublotIdx = null;
     divideOriginalLatlngs = []; // safe to clear on full cancel
     var id=lotId||divideCurrentLotId;
     var sub=document.getElementById('lot-subpanel-'+id);
