@@ -1476,7 +1476,8 @@ function startEditShape(idx) {
             _vtxDragging  = m;
             _vtxDidDrag   = false;
             _vtxDragDist  = 0;
-            _vtxOnDrag    = rebuildEditShapeDisplay;
+            _vtxOnDrag    = function(){ if (editShapeIdx!==null&&drawnPolygons[editShapeIdx]) drawnPolygons[editShapeIdx].layer.setLatLngs(editShapeVtxMarkers.map(function(x){return x.getLatLng();})); };
+            _vtxOnDragEnd = rebuildEditShapeDisplay;
             _vtxClampPoly = null;
             map.dragging.disable();
             L.DomEvent.stop(e);
@@ -1538,7 +1539,8 @@ function rebuildEditShapeDisplay() {
                     _vtxDragging  = newM;
                     _vtxDidDrag   = false;
                     _vtxDragDist  = 0;
-                    _vtxOnDrag    = rebuildEditShapeDisplay;
+                    _vtxOnDrag    = function(){ if (editShapeIdx!==null&&drawnPolygons[editShapeIdx]) drawnPolygons[editShapeIdx].layer.setLatLngs(editShapeVtxMarkers.map(function(x){return x.getLatLng();})); };
+                    _vtxOnDragEnd = rebuildEditShapeDisplay;
                     _vtxClampPoly = null;
                     map.dragging.disable();
                     L.DomEvent.stop(e2);
@@ -2474,7 +2476,8 @@ function _addReshapeVertex(pt) {
         _vtxDragging  = m;
         _vtxDidDrag   = false;
         _vtxDragDist  = 0;
-        _vtxOnDrag    = _rebuildReshapeDisplay;
+        _vtxOnDrag    = function(){ if (reshapeOrigLayer) reshapeOrigLayer.setLatLngs(reshapeVtxMarkers.map(function(x){return x.getLatLng();})); };
+        _vtxOnDragEnd = _rebuildReshapeDisplay;
         _vtxClampPoly = null;
         map.dragging.disable();
         L.DomEvent.stop(e);
@@ -2711,51 +2714,67 @@ function splitIntoN(pts, n) {
 }
 
 // ── Shared vertex drag state (one listener for all markers) ──────
-var _vtxDragging    = null;   // the marker currently being dragged
-var _vtxOnDrag      = null;   // its onDrag callback
-var _vtxClampPoly   = null;   // polygon to clamp to (null = no clamp)
-var _vtxDidDrag     = false;  // true if mouse actually moved during this press
-var _vtxDragDist    = 0;      // pixels moved since mousedown
+var _vtxDragging    = null;
+var _vtxOnDrag      = null;   // called every mousemove (polygon update only)
+var _vtxOnDragEnd   = null;   // called once on mouseup (full rebuild with midpoints)
+var _vtxClampPoly   = null;
+var _vtxDidDrag     = false;
+var _vtxDragDist    = 0;
 
 map.on('mousemove touchmove', function(e) {
     if (!_vtxDragging) return;
     _vtxDragDist++;
-    if (_vtxDragDist > 2) _vtxDidDrag = true; // only flag after real movement
+    if (_vtxDragDist > 2) _vtxDidDrag = true;
     var pt = _vtxClampPoly && _vtxClampPoly.length ? clampToPolygon(e.latlng, _vtxClampPoly) : e.latlng;
     _vtxDragging.setLatLng(pt);
     if (_vtxOnDrag) _vtxOnDrag();
 });
 map.on('mouseup touchend', function() {
     if (_vtxDragging) {
-        _vtxDragging = null; _vtxOnDrag = null; _vtxClampPoly = null;
+        var endCb = _vtxOnDragEnd;
+        _vtxDragging = null; _vtxOnDrag = null; _vtxOnDragEnd = null; _vtxClampPoly = null;
         map.dragging.enable();
-        // Keep _vtxDidDrag true briefly so the click-after-mouseup is suppressed
+        // Run full rebuild (adds midpoints) after drag ends
+        if (endCb) endCb();
         setTimeout(function(){ _vtxDidDrag = false; _vtxDragDist = 0; }, 100);
     }
 });
 
 // ── Vertex dragging ───────────────────────────────────────────
-function makeDraggableVertex(latlng, color, markerArray, onDrag, clampPoly) {
+// partIdxOrCallback: pass a partIdx integer for divide vertices (polygon-only update during drag,
+// full midpoint rebuild on mouseup), or a function for reshape/editShape modes.
+function makeDraggableVertex(latlng, color, markerArray, partIdxOrCallback, clampPoly) {
     var marker = L.circleMarker(latlng, {
         radius:8, color:'#fff', fillColor:color, fillOpacity:1, weight:2.5, className:'divide-vertex'
     }).addTo(map);
     marker.on('mousedown touchstart', function(e){
-        if (_vtxDragging) return; // already dragging another vertex
+        if (_vtxDragging) return;
         _vtxDragging  = marker;
         _vtxDidDrag   = false;
         _vtxDragDist  = 0;
-        _vtxOnDrag    = onDrag;
-        _vtxClampPoly = clampPoly || divideOriginalLatlngs || null;
+        // During drag: update polygon shape only (no midpoint rebuild)
+        _vtxOnDrag    = typeof partIdxOrCallback === 'number'
+            ? function(){ updatePartPolygon(partIdxOrCallback); }
+            : partIdxOrCallback;
+        // After drag ends: do full rebuild including midpoints
+        _vtxOnDragEnd = typeof partIdxOrCallback === 'number'
+            ? function(){ rebuildPartDisplay(partIdxOrCallback); rebuildPartA_silent(); }
+            : null;
+        _vtxClampPoly = clampPoly !== undefined ? clampPoly : (divideOriginalLatlngs.length ? divideOriginalLatlngs : null);
         map.dragging.disable();
         L.DomEvent.stop(e);
     });
-    // Only stop click propagation if we actually dragged (otherwise let clicks through for midpoints etc.)
     marker.on('click', function(e){ if (_vtxDidDrag) L.DomEvent.stop(e); });
     marker.on('contextmenu', function(e){
         L.DomEvent.stop(e);
         var idx=markerArray.indexOf(marker);
         if (idx===-1||markerArray.length<=3) return;
-        markerArray.splice(idx,1); map.removeLayer(marker); onDrag();
+        markerArray.splice(idx,1); map.removeLayer(marker);
+        if (typeof partIdxOrCallback === 'number') {
+            rebuildPartDisplay(partIdxOrCallback); rebuildPartA_silent();
+        } else if (typeof partIdxOrCallback === 'function') {
+            partIdxOrCallback();
+        }
     });
     return marker;
 }
@@ -2777,7 +2796,16 @@ function makeMidpointMarker(pt, color, markerArray, insertAfterIdx, onInsert) {
     return m;
 }
 
-// ── Rebuild one part's polygon + midpoint handles ─────────────
+// ── Update polygon shape only (called during drag — no midpoint rebuild) ──
+function updatePartPolygon(partIdx) {
+    var vMarkers = dividePartVtxMarkers[partIdx];
+    if (!vMarkers) return;
+    var pts = vMarkers.map(function(m){ return m.getLatLng(); });
+    if (dividePartLayers[partIdx]) dividePartLayers[partIdx].setLatLngs(pts);
+    rebuildPartA_silent();
+}
+
+// ── Full rebuild: polygon + midpoints (called after drag ends or vertex added/removed) ──
 function rebuildPartDisplay(partIdx) {
     var color    = DIVIDE_COLORS[partIdx % DIVIDE_COLORS.length];
     var vMarkers = dividePartVtxMarkers[partIdx];
@@ -2787,21 +2815,21 @@ function rebuildPartDisplay(partIdx) {
 
     if (dividePartLayers[partIdx]) dividePartLayers[partIdx].setLatLngs(pts);
 
-    // Remove old midpoints
+    // Remove ALL old midpoints from map
     mMarkers.forEach(function(m){ map.removeLayer(m); });
     mMarkers.length = 0;
 
-    // Only draw midpoints for the currently selected part
+    // Only draw midpoints for the active part
     if (divideActiveSublotIdx === partIdx) {
         pts.forEach(function(pt, i){
-            var next=pts[(i+1)%pts.length];
-            var mid=L.latLng((pt.lat+next.lat)/2,(pt.lng+next.lng)/2);
-            var mp=makeMidpointMarker(mid, color, vMarkers, i, function(insertPt, afterIdx){
-                var newM=makeDraggableVertex(insertPt, color, vMarkers, function(){
-                    rebuildPartDisplay(partIdx); rebuildPartA_silent();
-                });
+            var next = pts[(i+1) % pts.length];
+            var mid  = L.latLng((pt.lat+next.lat)/2, (pt.lng+next.lng)/2);
+            var mp   = makeMidpointMarker(mid, color, vMarkers, i, function(insertPt, afterIdx){
+                // Insert new vertex
+                var newM = makeDraggableVertex(insertPt, color, vMarkers, partIdx);
                 vMarkers.splice(afterIdx+1, 0, newM);
-                rebuildPartDisplay(partIdx); rebuildPartA_silent();
+                rebuildPartDisplay(partIdx);
+                rebuildPartA_silent();
             });
             mMarkers.push(mp);
         });
@@ -2889,10 +2917,7 @@ function selectDividePart(partIdx) {
     var arr = [], color = DIVIDE_COLORS[partIdx%DIVIDE_COLORS.length];
     var pts  = dividePartMarkers[partIdx] || [];
     pts.forEach(function(pt){
-        var m = makeDraggableVertex(pt, color, arr, function(){
-            dividePartMarkers[partIdx] = arr.map(function(m2){ return m2.getLatLng(); });
-            rebuildPartDisplay(partIdx);
-        });
+        var m = makeDraggableVertex(pt, color, arr, partIdx);
         arr.push(m);
     });
     dividePartVtxMarkers[partIdx] = arr;
@@ -3054,10 +3079,7 @@ function startDivideWithCount(lotId, count) {
     // Build handles for Plot 2 (index 1) immediately
     var arr=[], color=DIVIDE_COLORS[1%DIVIDE_COLORS.length];
     dividePartMarkers[1].forEach(function(pt){
-        var m=makeDraggableVertex(pt, color, arr, function(){
-            dividePartMarkers[1]=arr.map(function(m2){ return m2.getLatLng(); });
-            rebuildPartDisplay(1);
-        });
+        var m=makeDraggableVertex(pt, color, arr, 1);
         arr.push(m);
     });
     dividePartVtxMarkers[1] = arr;
