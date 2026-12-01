@@ -3129,44 +3129,81 @@ function startInlineDivide(lotId) {
     if (!lot) return;
     divideCurrentLotId = lotId;
 
-    var polygons = [];
-    if (Array.isArray(lot.polygons)) polygons = lot.polygons;
-    else { try { polygons=JSON.parse(lot.polygons||'[]'); } catch(e){} }
-    if (!polygons.length || polygons[0].length<3) {
-        var sub0 = document.getElementById('lot-subpanel-'+lotId);
-        if (sub0) sub0.innerHTML = '<div style="padding:10px 12px;background:#fff3e0;border:1.5px solid #ffcc80;border-radius:8px;font-size:12px;color:#e65100"><i class="fas fa-exclamation-triangle" style="margin-right:6px"></i>This lot has no drawn polygon. Only lots drawn on the map can be divided. Use <strong>Add Sub-lot</strong> to draw boundaries first.</div>';
-        divideCurrentLotId=null;
-        return;
-    }
+    // ── Fetch fresh lot data from server to avoid stale polygon cache ──
+    // This guarantees we always divide within the CURRENT saved polygon,
+    // not an outdated version from a previous loadSurveys call.
+    apiFetch('/api/lots/' + lotId + '/polygon', 'GET').then(function(res) {
+        var freshPolygons = res.polygons || [];
+        if (!freshPolygons.length || freshPolygons[0].length < 3) {
+            var sub0 = document.getElementById('lot-subpanel-'+lotId);
+            if (sub0) sub0.innerHTML = '<div style="padding:10px 12px;background:#fff3e0;border:1.5px solid #ffcc80;border-radius:8px;font-size:12px;color:#e65100"><i class="fas fa-exclamation-triangle" style="margin-right:6px"></i>This lot has no drawn polygon. Only lots drawn on the map can be divided.</div>';
+            divideCurrentLotId=null;
+            return;
+        }
 
-    // If this is a sub-lot (child of a previous division), show a note that area is bounded
-    var alreadyDividedNotice = lot.parent_lot_id
-        ? '<div style="padding:7px 10px;background:#f3e5f5;border:1px solid #ce93d8;border-radius:7px;font-size:11.5px;color:#7b1fa2;margin-bottom:10px"><i class="fas fa-info-circle" style="margin-right:5px"></i>This is a sub-lot (<strong>' + Math.round(lot.area).toLocaleString() + ' sqm</strong>). Division is limited to its current boundary.</div>'
-        : '';
+        divideOriginalLatlngs = freshPolygons[0].map(function(c){
+            return Array.isArray(c)?L.latLng(c[0],c[1]):L.latLng(c.lat,c.lng);
+        });
 
-    divideOriginalLatlngs = polygons[0].map(function(c){
-        return Array.isArray(c)?L.latLng(c[0],c[1]):L.latLng(c.lat,c.lng);
+        // Get existing children to show as blocked zones on the map
+        var existingChildren = (survey.lots||[]).filter(function(l){
+            return l.parent_lot_id === lotId && !l.is_divided;
+        });
+
+        var sub     = document.getElementById('lot-subpanel-'+lotId);
+        var inputId = 'divide-count-input-'+lotId;
+        var errorId = 'divide-count-error-'+lotId;
+
+        var alreadyDividedNotice = '';
+        if (lot.is_divided && existingChildren.length > 0) {
+            alreadyDividedNotice = '<div style="padding:7px 10px;background:#fff3e0;border:1px solid #ffcc80;border-radius:7px;font-size:11.5px;color:#e65100;margin-bottom:10px">' +
+                '<i class="fas fa-info-circle" style="margin-right:5px"></i>' +
+                'This lot was already divided into <strong>' + existingChildren.length + ' sub-lot' + (existingChildren.length>1?'s':'') + '</strong>. ' +
+                'The orange dashed boundary shows the available remaining area only.' +
+                '</div>';
+        } else if (lot.parent_lot_id) {
+            alreadyDividedNotice = '<div style="padding:7px 10px;background:#f3e5f5;border:1px solid #ce93d8;border-radius:7px;font-size:11.5px;color:#7b1fa2;margin-bottom:10px">' +
+                '<i class="fas fa-info-circle" style="margin-right:5px"></i>' +
+                'Sub-lot — division is limited to its current boundary (<strong>' + Math.round(res.area||0).toLocaleString() + ' sqm</strong>).' +
+                '</div>';
+        }
+
+        sub.innerHTML =
+            '<div class="divide-panel">'+
+            '<div class="divide-panel-title"><i class="fas fa-cut" style="margin-right:6px"></i>Divide Plot</div>'+
+            alreadyDividedNotice +
+            '<p style="font-size:12px;color:#555;margin-bottom:12px">How many parts do you want to divide this lot into?</p>'+
+            '<div style="display:flex;align-items:center;gap:10px;margin-bottom:6px">'+
+            '<label style="font-size:12px;font-weight:600;color:#333;white-space:nowrap">Number of parts:</label>'+
+            '<input type="number" id="'+inputId+'" min="2" max="10" value="2" style="width:70px;padding:7px 10px;border:2px solid #1a2744;border-radius:8px;font-size:16px;font-weight:700;text-align:center;color:#1a2744;outline:none">'+
+            '</div>'+
+            '<div id="'+errorId+'" style="font-size:11.5px;color:#e53935;margin-bottom:8px;display:none"><i class="fas fa-exclamation-circle" style="margin-right:4px"></i>Enter a number between 2 and 10.</div>'+
+            '<div style="display:flex;gap:8px;margin-top:10px">'+
+            '<button onclick="cancelInlineDivide('+lotId+')" style="flex:1;padding:8px;background:#f5f5f5;color:#555;border:none;border-radius:7px;cursor:pointer;font-size:12px">Cancel</button>'+
+            '<button onclick="confirmDivideCount('+lotId+')" style="flex:1;padding:8px;background:#1a2744;color:white;border:none;border-radius:7px;cursor:pointer;font-size:12px;font-weight:700"><i class="fas fa-cut" style="margin-right:5px"></i>Start Dividing</button>'+
+            '</div></div>';
+
+        setTimeout(function(){ var inp=document.getElementById(inputId); if(inp){inp.focus();inp.select();} },50);
+
+    }).catch(function(e) {
+        // Fallback: use cached polygon if fetch fails
+        var polygons = [];
+        if (Array.isArray(lot.polygons)) polygons = lot.polygons;
+        else { try { polygons=JSON.parse(lot.polygons||'[]'); } catch(err){} }
+        if (!polygons.length || polygons[0].length<3) {
+            divideCurrentLotId=null;
+            showAlert('error', 'Could not load lot polygon. Try refreshing.');
+            return;
+        }
+        divideOriginalLatlngs = polygons[0].map(function(c){
+            return Array.isArray(c)?L.latLng(c[0],c[1]):L.latLng(c.lat,c.lng);
+        });
+        // Show count input (simplified fallback)
+        var sub = document.getElementById('lot-subpanel-'+lotId);
+        var inputId = 'divide-count-input-'+lotId;
+        sub.innerHTML = '<div class="divide-panel"><div class="divide-panel-title"><i class="fas fa-cut" style="margin-right:6px"></i>Divide Plot</div><div style="display:flex;align-items:center;gap:10px;margin-bottom:6px"><label style="font-size:12px;font-weight:600;color:#333">Number of parts:</label><input type="number" id="'+inputId+'" min="2" max="10" value="2" style="width:70px;padding:7px 10px;border:2px solid #1a2744;border-radius:8px;font-size:16px;font-weight:700;text-align:center;color:#1a2744;outline:none"></div><div style="display:flex;gap:8px;margin-top:10px"><button onclick="cancelInlineDivide('+lotId+')" style="flex:1;padding:8px;background:#f5f5f5;color:#555;border:none;border-radius:7px;cursor:pointer;font-size:12px">Cancel</button><button onclick="confirmDivideCount('+lotId+')" style="flex:1;padding:8px;background:#1a2744;color:white;border:none;border-radius:7px;cursor:pointer;font-size:12px;font-weight:700">Start Dividing</button></div></div>';
+        setTimeout(function(){ var inp=document.getElementById(inputId); if(inp){inp.focus();inp.select();} },50);
     });
-
-    var sub     = document.getElementById('lot-subpanel-'+lotId);
-    var inputId = 'divide-count-input-'+lotId;
-    var errorId = 'divide-count-error-'+lotId;
-    sub.innerHTML =
-        '<div class="divide-panel">'+
-        '<div class="divide-panel-title"><i class="fas fa-cut" style="margin-right:6px"></i>Divide Plot</div>'+
-        alreadyDividedNotice +
-        '<p style="font-size:12px;color:#555;margin-bottom:12px">How many parts do you want to divide this lot into?</p>'+
-        '<div style="display:flex;align-items:center;gap:10px;margin-bottom:6px">'+
-        '<label style="font-size:12px;font-weight:600;color:#333;white-space:nowrap">Number of parts:</label>'+
-        '<input type="number" id="'+inputId+'" min="2" max="10" value="2" style="width:70px;padding:7px 10px;border:2px solid #1a2744;border-radius:8px;font-size:16px;font-weight:700;text-align:center;color:#1a2744;outline:none">'+
-        '</div>'+
-        '<div id="'+errorId+'" style="font-size:11.5px;color:#e53935;margin-bottom:8px;display:none"><i class="fas fa-exclamation-circle" style="margin-right:4px"></i>Enter a number between 2 and 10.</div>'+
-        '<div style="display:flex;gap:8px;margin-top:10px">'+
-        '<button onclick="cancelInlineDivide('+lotId+')" style="flex:1;padding:8px;background:#f5f5f5;color:#555;border:none;border-radius:7px;cursor:pointer;font-size:12px">Cancel</button>'+
-        '<button onclick="confirmDivideCount('+lotId+')" style="flex:1;padding:8px;background:#1a2744;color:white;border:none;border-radius:7px;cursor:pointer;font-size:12px;font-weight:700"><i class="fas fa-cut" style="margin-right:5px"></i>Start Dividing</button>'+
-        '</div></div>';
-
-    setTimeout(function(){ var inp=document.getElementById(inputId); if(inp){inp.focus();inp.select();} },50);
 }
 
 function confirmDivideCount(lotId) {
@@ -3186,6 +3223,24 @@ function startDivideWithCount(lotId, count) {
 
     divideBoundaryLayer = L.polygon(divideOriginalLatlngs,{color:'#ff9800',weight:2.5,fill:false,dashArray:'6,4'}).addTo(map);
     try { map.fitBounds(L.polygon(divideOriginalLatlngs).getBounds(),{padding:[50,50]}); } catch(e){}
+
+    // Show existing children as red blocked zones so user knows what's already claimed
+    var survey = currentLotSurvey;
+    var existingChildren = survey ? (survey.lots||[]).filter(function(l){
+        return l.parent_lot_id === divideCurrentLotId && !l.is_divided;
+    }) : [];
+    existingChildren.forEach(function(child) {
+        var cp = Array.isArray(child.polygons) ? child.polygons : [];
+        try { if (!cp.length) cp = JSON.parse(child.polygons||'[]'); } catch(e) {}
+        if (cp.length && cp[0].length >= 3) {
+            var pts = cp[0].map(function(c){ return Array.isArray(c)?L.latLng(c[0],c[1]):L.latLng(c.lat,c.lng); });
+            var blocked = L.polygon(pts, {
+                color:'#e53935', fillColor:'#e53935', fillOpacity:0.25,
+                weight:2, dashArray:'4,3'
+            }).addTo(divideMarkerLG);
+            blocked.bindTooltip('Already claimed: Lot ' + child.lot_number, {sticky:true});
+        }
+    });
 
     var slices = splitIntoN(divideOriginalLatlngs, count);
 
@@ -3263,11 +3318,12 @@ async function saveInlineDivide(lotId) {
     for (var i=0; i<divideTotalParts; i++) {
         var pts;
         if (i===0) {
+            // Part A (remainder) is now computed by the backend — still send it as a hint
+            // but backend will override with its own polygon difference calculation.
             pts=(dividePartMarkers[0]||divideOriginalLatlngs).slice();
         } else {
             pts=(dividePartVtxMarkers[i]||[]).map(function(m){ return m.getLatLng(); });
             if (pts.length<3) {
-                // Fallback to stored positions
                 pts=(dividePartMarkers[i]||[]).map(function(p){ return L.latLng(p.lat,p.lng); });
             }
         }

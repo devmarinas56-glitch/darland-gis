@@ -187,6 +187,7 @@ Route::middleware(['auth'])->group(function () {
     Route::delete('/api/surveys/{survey}', [LandSurveyController::class, 'destroy'])->name('api.surveys.destroy');
     Route::put('/api/lots/{lot}', [LandSurveyController::class, 'updateLot'])->name('api.lots.update');
     Route::post('/api/lots/{lot}/divide', [LandSurveyController::class, 'divideLot'])->name('api.lots.divide');
+    Route::get('/api/lots/{lot}/polygon', [LandSurveyController::class, 'getLotPolygon'])->name('api.lots.polygon');
     Route::delete('/api/lots/{lot}', [LandSurveyController::class, 'destroyLot'])->name('api.lots.destroy');
     Route::post('/api/surveys/{survey}/add-lot', [LandSurveyController::class, 'addLotToSurvey'])->name('api.surveys.add-lot');
     Route::post('/api/check-overlap', [LandSurveyController::class, 'checkOverlap'])->name('api.check-overlap');

@@ -241,72 +241,251 @@ class LandSurveyController extends Controller
             'parts.*.area'    => ['nullable', 'numeric', 'min:0'],
         ]);
 
-        $survey  = $lot->survey;
-        $parts   = $validated['parts'];
-        $partA   = $parts[0];   // index 0 = remainder that stays with the original lot
-        $userId  = auth()->id();
+        $survey = $lot->survey;
+        $parts  = $validated['parts'];
+        $userId = auth()->id();
 
-        // ── Determine root lot id (the ultimate ancestor) ──────────
-        $rootId = $lot->root_lot_id ?? $lot->id;
+        // ── Re-fetch lot from DB inside transaction to avoid stale reads ──
+        return \DB::transaction(function () use ($lot, $survey, $parts, $userId) {
 
-        \DB::transaction(function () use ($lot, $survey, $parts, $partA, $userId, $rootId) {
+            // Lock the row to prevent concurrent modifications
+            $freshLot = SurveyLot::lockForUpdate()->findOrFail($lot->id);
 
-            // ── Snapshot original polygon on FIRST division only ───
-            if (!$lot->original_polygons) {
-                $lot->original_polygons = $lot->polygons;
+            // ── 1. Get the CURRENT active polygon of this lot from DB ──
+            $currentPolygon = json_decode($freshLot->polygons ?? '[]', true);
+            if (empty($currentPolygon) || empty($currentPolygon[0]) || count($currentPolygon[0]) < 3) {
+                return response()->json(['success' => false, 'message' => 'This lot has no drawable polygon.'], 422);
+            }
+            $parentPoly = $currentPolygon[0]; // [[lat,lng], ...]
+
+            // ── 2. Get all existing active children of this lot ──
+            // These are IMMUTABLE — their land must not be touched.
+            $existingChildren = SurveyLot::where('parent_lot_id', $freshLot->id)
+                ->where('is_divided', false)
+                ->get();
+
+            // ── 3. Compute available geometry = parent minus all existing children ──
+            // Any new part must fit entirely within this available geometry.
+            $existingChildPolygons = $existingChildren->map(function($c) {
+                $p = json_decode($c->polygons ?? '[]', true);
+                return !empty($p[0]) ? $p[0] : null;
+            })->filter()->values()->toArray();
+
+            // ── 4. Validate new parts: each must be inside parent and not overlap existing children ──
+            $newParts = array_slice($parts, 1); // parts[1..N] are the user-drawn new sub-lots
+            foreach ($newParts as $idx => $part) {
+                $partPoly = $part['polygon'];
+                if (count($partPoly) < 3) {
+                    return response()->json(['success' => false, 'message' => 'Part polygon needs at least 3 points.'], 422);
+                }
+
+                // Check: does the new part go outside the available parent boundary?
+                // (Quick check: at least one point must be inside parent)
+                $anyInside = false;
+                foreach ($partPoly as $pt) {
+                    if ($this->pointInPolygon($pt[0], $pt[1], $parentPoly)) {
+                        $anyInside = true; break;
+                    }
+                }
+                if (!$anyInside) {
+                    return response()->json(['success' => false, 'message' => 'New sub-lot is outside the parent plot boundary.'], 422);
+                }
+
+                // Check: does the new part overlap any existing child?
+                foreach ($existingChildPolygons as $existingPoly) {
+                    if ($this->polygonsOverlap($partPoly, $existingPoly)) {
+                        return response()->json([
+                            'success' => false,
+                            'message' => 'New sub-lot overlaps an existing child plot. Land already allocated to another plot cannot be claimed.',
+                        ], 422);
+                    }
+                }
+
+                // Check: new parts must not overlap each other
+                for ($j = 0; $j < $idx; $j++) {
+                    $prevPoly = $newParts[$j]['polygon'];
+                    if ($this->polygonsOverlap($partPoly, $prevPoly)) {
+                        return response()->json(['success' => false, 'message' => 'New sub-lots overlap each other.'], 422);
+                    }
+                }
             }
 
-            $areaA = isset($partA['area']) && $partA['area'] > 0
-                ? round(floatval($partA['area']), 2)
-                : round($lot->area / count($parts), 2);
+            // ── 5. Compute Part A (remainder) = current parent polygon MINUS all existing children MINUS all new parts ──
+            // We use the backend polygon difference for reliability — don't trust frontend polyDiff.
+            $allClaimedPolygons = array_merge($existingChildPolygons, array_map(fn($p) => $p['polygon'], $newParts));
+            $remainderPoly = $this->computePolygonRemainder($parentPoly, $allClaimedPolygons);
 
-            // ── CRITICAL FIX: update the original lot's polygon to the REMAINDER (Part A) ──
-            // This ensures that re-dividing this lot later uses only the remaining area.
-            $lot->update([
-                'polygons'   => json_encode([$partA['polygon']]),  // current active = remainder
-                'area'       => $areaA,
-                'owner_name' => $partA['owner'],
-                'is_divided' => true,
-                'divided_at' => now(),
-                'divided_by' => $userId,
-                'root_lot_id'=> $rootId,
+            // If remainder is empty or invalid, the user is claiming all the land
+            $remainderArea = count($remainderPoly) >= 3
+                ? $this->polygonAreaSqm($remainderPoly)
+                : 0.0;
+
+            $remainderOwner = $parts[0]['owner'] ?? $freshLot->owner_name;
+
+            // ── 6. Determine root lot id ──
+            $rootId = $freshLot->root_lot_id ?? $freshLot->id;
+
+            // ── 7. Snapshot original polygon on FIRST division only ──
+            if (!$freshLot->original_polygons) {
+                $freshLot->original_polygons = $freshLot->polygons;
+            }
+
+            // ── 8. Update parent lot with the computed remainder polygon ──
+            $freshLot->update([
+                'polygons'          => json_encode([$remainderPoly]),
+                'area'              => max(round($remainderArea, 2), 0.01),
+                'owner_name'        => $remainderOwner,
+                'is_divided'        => true,
+                'divided_at'        => now(),
+                'divided_by'        => $userId,
+                'root_lot_id'       => $rootId,
+                'original_polygons' => $freshLot->original_polygons,
             ]);
 
-            // ── Create child lots for parts B, C, D... ─────────────
-            // These are NEW permanent records, children of the original lot.
-            // We use the survey's max lot_number to avoid collisions.
+            // ── 9. Create new child lots for parts[1..N] ──
             $nextNum = ($survey->lots()->max('lot_number') ?? 0) + 1;
 
-            foreach (array_slice($parts, 1) as $part) {
+            foreach ($newParts as $part) {
                 $area = isset($part['area']) && $part['area'] > 0
                     ? round(floatval($part['area']), 2)
-                    : round($lot->area / count($parts), 2);
+                    : max(round($this->polygonAreaSqm($part['polygon']), 2), 0.01);
 
                 SurveyLot::create([
-                    'land_survey_id'   => $survey->id,
-                    'lot_number'       => $nextNum++,
-                    'owner_name'       => $part['owner'],
-                    'land_type'        => $lot->land_type ?? 'agricultural',
-                    'area'             => $area,
-                    'polygons'         => json_encode([$part['polygon']]),
-                    'parent_lot_id'    => $lot->id,
-                    'root_lot_id'      => $rootId,
-                    'is_divided'       => false,
+                    'land_survey_id'    => $survey->id,
+                    'lot_number'        => $nextNum++,
+                    'owner_name'        => $part['owner'],
+                    'land_type'         => $freshLot->land_type ?? 'agricultural',
+                    'area'              => $area,
+                    'polygons'          => json_encode([$part['polygon']]),
+                    'parent_lot_id'     => $freshLot->id,
+                    'root_lot_id'       => $rootId,
+                    'is_divided'        => false,
                 ]);
             }
 
-            // ── Recalculate survey totals — exclude divided parents (double-count fix) ──
-            // Only count NON-divided lots: they represent actual current land parcels.
-            // Divided lots' area is covered by their children.
+            // ── 10. Recalculate survey totals (active non-divided lots only) ──
             $activeLots = $survey->lots()->where('is_divided', false)->get();
             $survey->total_area = round($activeLots->sum('area'), 2);
             $survey->lot_count  = $activeLots->count();
             $survey->save();
-        });
 
+            return response()->json([
+                'success' => true,
+                'survey'  => $survey->load('lots'),
+            ]);
+        });
+    }
+
+    // ── Compute remainder polygon: subject minus all clip polygons ──
+    // Uses Sutherland-Hodgman per clip edge (reliable for convex clips, stable for concave).
+    private function computePolygonRemainder(array $subject, array $clips): array
+    {
+        $result = $subject;
+        foreach ($clips as $clip) {
+            if (count($clip) < 3 || count($result) < 3) continue;
+            $r = $this->phpPolyDiff($result, $clip);
+            if (count($r) >= 3) $result = $r;
+        }
+        return count($result) >= 3 ? $result : $subject;
+    }
+
+    // ── Sutherland-Hodgman polygon difference: subject MINUS clip ──
+    // Returns the part of subject that lies OUTSIDE clip.
+    private function phpPolyDiff(array $subject, array $clip): array
+    {
+        if (empty($subject) || count($clip) < 3) return $subject;
+
+        $m      = count($clip);
+        $output = $subject;
+
+        // Centroid of clip for inside/outside determination
+        $cLat = array_sum(array_column($clip, 0)) / $m;
+        $cLng = array_sum(array_column($clip, 1)) / $m;
+
+        for ($j = 0; $j < $m; $j++) {
+            if (count($output) < 3) break;
+            $input  = $output;
+            $output = [];
+            $edgeA  = $clip[$j];
+            $edgeB  = $clip[($j + 1) % $m];
+
+            $n = count($input);
+            for ($i = 0; $i < $n; $i++) {
+                $curr = $input[$i];
+                $prev = $input[($i + $n - 1) % $n];
+
+                $currOut = $this->isOutsideEdge($curr, $edgeA, $edgeB, $cLat, $cLng);
+                $prevOut = $this->isOutsideEdge($prev, $edgeA, $edgeB, $cLat, $cLng);
+
+                if ($currOut) {
+                    if (!$prevOut) {
+                        $ix = $this->segIntersect($prev, $curr, $edgeA, $edgeB);
+                        if ($ix) $output[] = $ix;
+                    }
+                    $output[] = $curr;
+                } elseif ($prevOut) {
+                    $ix = $this->segIntersect($prev, $curr, $edgeA, $edgeB);
+                    if ($ix) $output[] = $ix;
+                }
+            }
+        }
+
+        return count($output) >= 3 ? $output : $subject;
+    }
+
+    private function isOutsideEdge(array $p, array $a, array $b, float $cLat, float $cLng): bool
+    {
+        $cross     = ($b[0] - $a[0]) * ($p[1]  - $a[1]) - ($b[1] - $a[1]) * ($p[0]  - $a[0]);
+        $centCross = ($b[0] - $a[0]) * ($cLng  - $a[1]) - ($b[1] - $a[1]) * ($cLat  - $a[0]);
+        return ($cross >= 0) !== ($centCross >= 0);
+    }
+
+    private function segIntersect(array $p1, array $p2, array $p3, array $p4): ?array
+    {
+        $d1lat = $p2[0] - $p1[0]; $d1lng = $p2[1] - $p1[1];
+        $d2lat = $p4[0] - $p3[0]; $d2lng = $p4[1] - $p3[1];
+        $denom = $d1lat * $d2lng - $d1lng * $d2lat;
+        if (abs($denom) < 1e-12) return null;
+        $t = (($p3[0] - $p1[0]) * $d2lng - ($p3[1] - $p1[1]) * $d2lat) / $denom;
+        $u = (($p3[0] - $p1[0]) * $d1lng - ($p3[1] - $p1[1]) * $d1lat) / $denom;
+        if ($t >= -1e-9 && $t <= 1 + 1e-9 && $u >= -1e-9 && $u <= 1 + 1e-9) {
+            return [$p1[0] + $t * $d1lat, $p1[1] + $t * $d1lng];
+        }
+        return null;
+    }
+
+    // ── Shoelace formula for polygon area in sqm ──────────────────
+    private function polygonAreaSqm(array $pts): float
+    {
+        $R = 6371000.0;
+        $n = count($pts);
+        if ($n < 3) return 0.0;
+        $area = 0.0;
+        for ($i = 0; $i < $n; $i++) {
+            $j    = ($i + 1) % $n;
+            $xi   = $pts[$i][1] * M_PI / 180 * $R * cos($pts[$i][0] * M_PI / 180);
+            $yi   = $pts[$i][0] * M_PI / 180 * $R;
+            $xj   = $pts[$j][1] * M_PI / 180 * $R * cos($pts[$j][0] * M_PI / 180);
+            $yj   = $pts[$j][0] * M_PI / 180 * $R;
+            $area += $xi * $yj - $xj * $yi;
+        }
+        return abs($area / 2.0);
+    }
+
+    // ── Get fresh lot polygon (used by divide to avoid stale cache) ──
+    public function getLotPolygon(SurveyLot $lot)
+    {
+        $polygons = json_decode($lot->polygons ?? '[]', true) ?: [];
         return response()->json([
-            'success' => true,
-            'survey'  => $survey->load('lots'),
+            'id'               => $lot->id,
+            'lot_number'       => $lot->lot_number,
+            'owner_name'       => $lot->owner_name,
+            'area'             => $lot->area,
+            'is_divided'       => $lot->is_divided,
+            'parent_lot_id'    => $lot->parent_lot_id,
+            'root_lot_id'      => $lot->root_lot_id,
+            'polygons'         => $polygons,
+            'original_polygons'=> $lot->original_polygons ? json_decode($lot->original_polygons, true) : null,
         ]);
     }
 
