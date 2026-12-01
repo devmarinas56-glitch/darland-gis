@@ -1475,6 +1475,7 @@ function startEditShape(idx) {
             if (_vtxDragging) return;
             _vtxDragging  = m;
             _vtxDidDrag   = false;
+            _vtxDragDist  = 0;
             _vtxOnDrag    = rebuildEditShapeDisplay;
             _vtxClampPoly = null;
             map.dragging.disable();
@@ -1536,6 +1537,7 @@ function rebuildEditShapeDisplay() {
                     if (_vtxDragging) return;
                     _vtxDragging  = newM;
                     _vtxDidDrag   = false;
+                    _vtxDragDist  = 0;
                     _vtxOnDrag    = rebuildEditShapeDisplay;
                     _vtxClampPoly = null;
                     map.dragging.disable();
@@ -2471,6 +2473,7 @@ function _addReshapeVertex(pt) {
         if (_vtxDragging) return;
         _vtxDragging  = m;
         _vtxDidDrag   = false;
+        _vtxDragDist  = 0;
         _vtxOnDrag    = _rebuildReshapeDisplay;
         _vtxClampPoly = null;
         map.dragging.disable();
@@ -2711,11 +2714,13 @@ function splitIntoN(pts, n) {
 var _vtxDragging    = null;   // the marker currently being dragged
 var _vtxOnDrag      = null;   // its onDrag callback
 var _vtxClampPoly   = null;   // polygon to clamp to (null = no clamp)
-var _vtxDidDrag     = false;  // true if we actually moved during this drag (suppress click-after-drag)
+var _vtxDidDrag     = false;  // true if mouse actually moved during this press
+var _vtxDragDist    = 0;      // pixels moved since mousedown
 
 map.on('mousemove touchmove', function(e) {
     if (!_vtxDragging) return;
-    _vtxDidDrag = true;
+    _vtxDragDist++;
+    if (_vtxDragDist > 2) _vtxDidDrag = true; // only flag after real movement
     var pt = _vtxClampPoly && _vtxClampPoly.length ? clampToPolygon(e.latlng, _vtxClampPoly) : e.latlng;
     _vtxDragging.setLatLng(pt);
     if (_vtxOnDrag) _vtxOnDrag();
@@ -2724,8 +2729,8 @@ map.on('mouseup touchend', function() {
     if (_vtxDragging) {
         _vtxDragging = null; _vtxOnDrag = null; _vtxClampPoly = null;
         map.dragging.enable();
-        // Reset _vtxDidDrag after a tick so the click event (which fires after mouseup) can check it
-        setTimeout(function(){ _vtxDidDrag = false; }, 50);
+        // Keep _vtxDidDrag true briefly so the click-after-mouseup is suppressed
+        setTimeout(function(){ _vtxDidDrag = false; _vtxDragDist = 0; }, 100);
     }
 });
 
@@ -2738,13 +2743,14 @@ function makeDraggableVertex(latlng, color, markerArray, onDrag, clampPoly) {
         if (_vtxDragging) return; // already dragging another vertex
         _vtxDragging  = marker;
         _vtxDidDrag   = false;
+        _vtxDragDist  = 0;
         _vtxOnDrag    = onDrag;
         _vtxClampPoly = clampPoly || divideOriginalLatlngs || null;
         map.dragging.disable();
         L.DomEvent.stop(e);
     });
-    // Stop click from bubbling to map/polygons underneath
-    marker.on('click', function(e){ L.DomEvent.stop(e); });
+    // Only stop click propagation if we actually dragged (otherwise let clicks through for midpoints etc.)
+    marker.on('click', function(e){ if (_vtxDidDrag) L.DomEvent.stop(e); });
     marker.on('contextmenu', function(e){
         L.DomEvent.stop(e);
         var idx=markerArray.indexOf(marker);
