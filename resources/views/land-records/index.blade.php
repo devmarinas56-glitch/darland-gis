@@ -2418,39 +2418,19 @@ function startLotReshape(lotId) {
         return Array.isArray(c) ? L.latLng(c[0], c[1]) : L.latLng(c.lat, c.lng);
     });
 
-    // Compute allowed reshape boundary:
-    // - For a sub-lot (has parent_lot_id): boundary = parent's polygon minus all OTHER siblings
-    // - For a normal lot: boundary = the lot's own polygon (can't go outside its drawn area)
+    // Allowed reshape boundary:
+    // For sub-lots: the parent's original polygon (can't go outside parent boundary)
+    // For normal lots: the lot's own polygon
     var boundary = pts.slice();
     if (lot.parent_lot_id && survey) {
-        // Find the parent lot to get the original full polygon
         var parentLot = (survey.lots || []).find(function(l) { return l.id === lot.parent_lot_id; });
         if (parentLot) {
             var parentPolys = Array.isArray(parentLot.polygons) ? parentLot.polygons : [];
             try { if (!parentPolys.length) parentPolys = JSON.parse(parentLot.polygons || '[]'); } catch(e) {}
             if (parentPolys.length && parentPolys[0].length >= 3) {
-                var parentBoundary = parentPolys[0].map(function(c) {
+                boundary = parentPolys[0].map(function(c) {
                     return Array.isArray(c) ? L.latLng(c[0], c[1]) : L.latLng(c.lat, c.lng);
                 });
-                // Siblings = other lots with same parent_lot_id (excluding this lot)
-                var siblings = (survey.lots || []).filter(function(l) {
-                    return l.parent_lot_id === lot.parent_lot_id && l.id !== lot.id && !l.is_divided;
-                });
-                var siblingPolys = siblings.map(function(sib) {
-                    var sp = Array.isArray(sib.polygons) ? sib.polygons : [];
-                    try { if (!sp.length) sp = JSON.parse(sib.polygons || '[]'); } catch(e) {}
-                    return sp.length && sp[0].length >= 3 ? sp[0].map(function(c) {
-                        return Array.isArray(c) ? L.latLng(c[0], c[1]) : L.latLng(c.lat, c.lng);
-                    }) : null;
-                }).filter(Boolean);
-
-                // Allowed zone = parent boundary minus all siblings
-                var allowed = parentBoundary.slice();
-                siblingPolys.forEach(function(sib) {
-                    var r = polyDiff(allowed, sib);
-                    if (r && r.length >= 3) allowed = r;
-                });
-                boundary = allowed.length >= 3 ? allowed : parentBoundary.slice();
             }
         }
     }
@@ -2473,6 +2453,22 @@ function startLotReshape(lotId) {
         L.polygon(reshapeBoundary, {
             color: '#ff9800', weight: 1.5, fill: false, dashArray: '5,4', opacity: 0.7
         }).addTo(reshapeLayerGroup);
+    }
+
+    // For sub-lots: show sibling polygons as semi-transparent red so user avoids them
+    if (lot.parent_lot_id && survey) {
+        (survey.lots || []).filter(function(l) {
+            return l.parent_lot_id === lot.parent_lot_id && l.id !== lotId && !l.is_divided;
+        }).forEach(function(sib) {
+            var sp = Array.isArray(sib.polygons) ? sib.polygons : [];
+            try { if (!sp.length) sp = JSON.parse(sib.polygons || '[]'); } catch(e) {}
+            if (sp.length && sp[0].length >= 3) {
+                var sibPts = sp[0].map(function(c) { return Array.isArray(c) ? L.latLng(c[0],c[1]) : L.latLng(c.lat,c.lng); });
+                L.polygon(sibPts, {
+                    color: '#e53935', weight: 1, fillColor: '#e53935', fillOpacity: 0.15, dashArray: '3,3'
+                }).addTo(reshapeLayerGroup);
+            }
+        });
     }
 
     var editPoly = L.polygon(pts, {
@@ -2808,10 +2804,10 @@ function makeDraggableVertex(latlng, color, markerArray, partIdxOrCallback, clam
         _vtxOnDragEnd = typeof partIdxOrCallback === 'number'
             ? function(){ rebuildPartDisplay(partIdxOrCallback); rebuildPartA_silent(); }
             : null;
-        // Clamp to allowed zone — for divide parts, computed dynamically to exclude sibling parts
+        // Clamp to allowed zone — for divide parts, clamp to original boundary only
         _vtxClampPoly = typeof partIdxOrCallback === 'number'
-            ? getDividePartAllowedZone(partIdxOrCallback)
-            : (clampPoly !== undefined ? clampPoly : (divideOriginalLatlngs.length ? divideOriginalLatlngs : null));
+            ? (divideOriginalLatlngs.length ? divideOriginalLatlngs : null)
+            : (clampPoly !== undefined ? clampPoly : null);
         map.dragging.disable();
         L.DomEvent.stop(e);
     });
@@ -2854,25 +2850,6 @@ function updatePartPolygon(partIdx) {
     var pts = vMarkers.map(function(m){ return m.getLatLng(); });
     if (dividePartLayers[partIdx]) dividePartLayers[partIdx].setLatLngs(pts);
     rebuildPartA_silent();
-}
-
-// Compute the allowed zone for divide part N = original minus all OTHER editable parts
-function getDividePartAllowedZone(partIdx) {
-    if (!divideOriginalLatlngs.length) return [];
-    var otherParts = [];
-    for (var i = 1; i < divideTotalParts; i++) {
-        if (i === partIdx) continue;
-        if (dividePartVtxMarkers[i] && dividePartVtxMarkers[i].length >= 3) {
-            otherParts.push(dividePartVtxMarkers[i].map(function(m){ return m.getLatLng(); }));
-        }
-    }
-    if (!otherParts.length) return divideOriginalLatlngs.slice();
-    var allowed = divideOriginalLatlngs.slice();
-    otherParts.forEach(function(other) {
-        var r = polyDiff(allowed, other);
-        if (r && r.length >= 3) allowed = r;
-    });
-    return allowed.length >= 3 ? allowed : divideOriginalLatlngs.slice();
 }
 // ── Full rebuild: polygon + midpoints (called after drag ends or vertex added/removed) ──
 function rebuildPartDisplay(partIdx) {
@@ -3410,7 +3387,12 @@ function filterSurveys(q) {
         s.lsn.toLowerCase().includes(q.toLowerCase()) ||
         s.original_owner.toLowerCase().includes(q.toLowerCase()) ||
         (s.municipality || '').toLowerCase().includes(q.toLowerCase()) ||
-        (s.lots||[]).some(l => l.owner_name.toLowerCase().includes(q.toLowerCase()))
+        (s.lots||[]).some(l => l.owner_name.toLowerCase().includes(q.toLowerCase())) ||
+        // Also match if a pinned barangay name in the same municipality matches
+        cachedDbPins.some(p =>
+            p.name.toLowerCase().includes(q.toLowerCase()) &&
+            (!s.municipality || p.municipality === s.municipality)
+        )
     );
     renderSurveyList(filtered);
 
@@ -4450,7 +4432,10 @@ function buildProvinceData(query = '', muniFilter = '', brgyFilter = '') {
 
     // Filter — apply text query AND municipality/barangay filters
     const filtered = allItems.filter(function(i) {
-        const matchQ  = !q  || i.name.toLowerCase().includes(q) || (i.municipality||'').toLowerCase().includes(q);
+        const matchQ  = !q  || i.name.toLowerCase().includes(q) || (i.municipality||'').toLowerCase().includes(q)
+            // Also match if any survey in this municipality matches the query
+            || allSurveys.some(s => (s.municipality||'').toLowerCase() === (i.municipality||'').toLowerCase() &&
+                (s.lsn.toLowerCase().includes(q) || s.original_owner.toLowerCase().includes(q)));
         const matchMF = !mf || (i.municipality||'').toLowerCase() === mf || i.name.toLowerCase() === mf;
         const matchBF = !bf || i.name.toLowerCase() === bf;
         return matchQ && matchMF && matchBF;
