@@ -1827,6 +1827,8 @@ function togglePick() {
 
 map.on('click', function(e) {
     if (divideActive) return;
+    if (reshapeLotId !== null) return; // don't pick while reshaping
+    if (editShapeIdx !== null) return; // don't pick while editing draw shape
     if (!pickingMode || currentMode !== 'grid' || drawingActive) return;
     const {lat, lng} = e.latlng;
     document.getElementById('centerLat').value = lat.toFixed(7);
@@ -1903,12 +1905,12 @@ async function saveLSNGrid() {
     if (!lsn)          { showAlert('error', 'Please enter a Survey Number (LSN).'); return; }
     if (!owner)        { showAlert('error', 'Please enter the original owner name.'); return; }
     if (!municipality) { showAlert('error', 'Please select a municipality/city.'); return; }
-    if (isNaN(lat) || isNaN(lng)) {
-        showAlert('error', 'Please pick a center location on the map or enter Lat/Lng.'); return;
-    }
     if (!area || !count) {
         showAlert('error', 'Please enter total area and number of lots.'); return;
     }
+    // If no center picked and no manual lat/lng, use current map center as fallback
+    const finalLat = !isNaN(lat) ? lat : map.getCenter().lat;
+    const finalLng = !isNaN(lng) ? lng : map.getCenter().lng;
     const lots = [];
     for (let i = 1; i <= count; i++) {
         lots.push({
@@ -1920,7 +1922,7 @@ async function saveLSNGrid() {
     try {
         const res = await apiFetch('/api/surveys', 'POST', {
             lsn, original_owner: owner, municipality, date_registered: dateRegistered, notes,
-            total_area: area, center_lat: lat, center_lng: lng,
+            total_area: area, center_lat: finalLat, center_lng: finalLng,
             lot_count: count, mode: 'grid', lots,
         });
         if (res.success) {
@@ -4480,8 +4482,12 @@ function buildProvinceData(query = '', muniFilter = '', brgyFilter = '') {
     });
 
     // Custom barangay pins — from DB cache + legacy localStorage
+    // Only include pins that have valid coordinates (no pin = no map marker = exclude from list)
     const allCustomPins = [...cachedDbPins, ...localPins];
     allCustomPins.forEach(p => {
+        // Skip entries with missing or invalid coordinates — these are barangay-table entries
+        // saved without a map pin. They appear in dropdowns but not the province list.
+        if (!p.lat || !p.lng || isNaN(p.lat) || isNaN(p.lng)) return;
         allItems.push({
             id:         p.id,
             name:       p.name,
