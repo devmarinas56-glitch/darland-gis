@@ -439,7 +439,7 @@
 
             <button class="map-style-toggle" id="mapStyleToggle" onclick="toggleMapStyle()" title="Switch map style"><i class="fas fa-satellite" id="mapStyleIcon"></i></button>
             <div class="map-style-label" id="mapStyleLabel">Satellite</div>
-            @if(auth()->user()->role === 'admin')
+            @if(!in_array(auth()->user()->role, ['monitoring', 'fms']))
             <button class="pin-mode-btn" id="pinModeBtn" onclick="togglePinMode()" title="Drop a barangay pin on the map">
                 <i class="fas fa-map-pin"></i> <span id="pinModeBtnText">Add Pin</span>
             </button>
@@ -986,7 +986,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.draw/1.0.4/leaflet.draw.js"></script>
 <script>
 const CSRF    = document.querySelector('meta[name="csrf-token"]').content;
-const isAdmin = {{ auth()->user()->role === 'admin' ? 'true' : 'false' }};
+const isAdmin = {{ !in_array(auth()->user()->role, ['monitoring', 'fms']) ? 'true' : 'false' }};
 
 // ── Map ───────────────────────────────────────────────────────
 const map = L.map('map').setView([15.9754, 120.5701], 14);
