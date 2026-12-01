@@ -431,7 +431,7 @@
             <div class="pangasinan-search">
                 <div class="muni-input-wrap">
                     <i class="fas fa-search muni-input-icon"></i>
-                    <input type="text" class="muni-input" id="muniSearch" placeholder="Search Pangasinan municipalities..." oninput="filterMuni(this.value)" onfocus="showMuniDropdown()" autocomplete="off">
+                    <input type="text" class="muni-input" id="muniSearch" placeholder="Search municipalities, barangays, pins..." oninput="filterMuni(this.value)" onfocus="showMuniDropdown()" autocomplete="off">
                     <button class="muni-toggle-btn active" id="muniToggleBtn" onclick="toggleMuniPins()" title="Show/hide municipality pins"><i class="fas fa-map-marker-alt" id="muniToggleIcon"></i></button>
                 </div>
                 <div class="muni-dropdown" id="muniDropdown"></div>
@@ -1113,37 +1113,50 @@ function filterMuni(query) {
     const q = query.trim().toLowerCase();
     if (!q) { dd.classList.remove('show'); return; }
 
-    // Combine built-in municipalities + custom barangay pins (DB + localStorage)
-    const customPins = [...cachedDbPins, ...loadCustomPins().filter(p => !p.id || !String(p.id).startsWith('db_'))];
-    const customItems = customPins.map(p => ({
-        name: p.name + (p.municipality ? ' (' + p.municipality + ')' : ''),
-        realName: p.name,
-        lat:  p.lat,
-        lng:  p.lng,
-        type: 'Barangay',
+    // Show loading state while cache might be warming
+    if (cachedDbPins.length === 0) {
+        // Trigger a background load then re-filter
+        loadCustomPinsFromDB().then(function(pins) {
+            cachedDbPins = pins;
+            filterMuni(query); // retry with populated cache
+        });
+    }
+
+    // Combine built-in municipalities + all pinned barangays (DB + localStorage)
+    const localPins = loadCustomPins().filter(function(p) { return !p.id || !String(p.id).startsWith('db_'); });
+    const allPins   = [...cachedDbPins, ...localPins];
+    const pinItems  = allPins.map(function(p) { return {
+        name:         p.name + (p.municipality ? ' (' + p.municipality + ')' : ''),
+        realName:     p.name,
+        lat:          p.lat,
+        lng:          p.lng,
+        type:         'Barangay',
         municipality: p.municipality || '',
-    }));
+        pinType:      p.pinType || 'barangay',
+    }; });
+
     const allSearchable = [
-        ...pangasinanMunis.map(m => ({ name: m.name, realName: m.name, lat: m.lat, lng: m.lng, type: m.type, municipality: m.name })),
-        ...customItems,
+        ...pangasinanMunis.map(function(m) { return { name: m.name, realName: m.name, lat: m.lat, lng: m.lng, type: m.type, municipality: m.name }; }),
+        ...pinItems,
     ];
 
-    const matches = allSearchable.filter(m =>
-        m.name.toLowerCase().includes(q)
-    ).slice(0, 30);
+    const matches = allSearchable.filter(function(m) {
+        return m.name.toLowerCase().includes(q) || (m.municipality || '').toLowerCase().includes(q);
+    }).slice(0, 30);
 
     if (matches.length === 0) {
         dd.innerHTML = '<div class="muni-item" style="color:#aaa;cursor:default">No results found</div>';
         dd.classList.add('show');
         return;
     }
-    dd.innerHTML = matches.map(m =>
-        `<div class="muni-item" onclick="flyToMuni('${escJs(m.realName)}','${m.type==='Barangay'?'custom':''}')">
-            <i class="fas ${m.type==='Barangay'?'fa-map-pin':'fa-map-marker-alt'}" style="color:${m.type==='City'?'#2e7d32':m.type==='Barangay'?'#e53935':'#1a2744'}"></i>
-            ${m.name}
-            <span class="muni-type">${m.type}</span>
-        </div>`
-    ).join('');
+    dd.innerHTML = matches.map(function(m) {
+        var icon  = m.type === 'Barangay' ? 'fa-map-pin' : 'fa-map-marker-alt';
+        var color = m.type === 'City' ? '#2e7d32' : m.type === 'Barangay' ? '#e53935' : '#1a2744';
+        return '<div class="muni-item" onclick="flyToMuni(\'' + escJs(m.realName) + '\',\'' + (m.type === 'Barangay' ? 'custom' : '') + '\')">' +
+            '<i class="fas ' + icon + '" style="color:' + color + '"></i> ' +
+            m.name + ' <span class="muni-type">' + m.type + '</span>' +
+            '</div>';
+    }).join('');
     dd.classList.add('show');
 }
 
