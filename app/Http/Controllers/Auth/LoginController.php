@@ -25,8 +25,13 @@ class LoginController extends Controller
             $request->session()->regenerate();
             $user = Auth::user();
 
-            // FMS roles and monitoring → signed redirect to File Management System
-            $fmsRoles = ['fms', 'ajdp', 'ltsp', 'arbdsp', 'program_officer', 'planning_officer', 'monitoring'];
+            // DAR monitoring heads remain in DarLand monitoring.
+            if (strtolower($user->role) === 'monitoring') {
+                return redirect()->route('monitoring.overview');
+            }
+
+            // FMS roles → signed redirect to File Management System.
+            $fmsRoles = ['fms', 'ajdp', 'ltsp', 'arbdsp', 'program_officer', 'planning_officer'];
             if (in_array(strtolower($user->role), $fmsRoles)) {
                 $email     = $user->email;
                 $ts        = time();
