@@ -2223,361 +2223,304 @@ function setDivideMode(active) {
     map.getContainer().style.cursor = active ? 'default' : '';
 }
 
-// ── Polygon helpers ───────────────────────────────────────────
-
-// Get bounding box of a latlng array
+// ── Split helpers ─────────────────────────────────────────────
 function polyBounds(pts) {
-    var lats = pts.map(function(p) { return p.lat; });
-    var lngs = pts.map(function(p) { return p.lng; });
-    return { minLat: Math.min.apply(null,lats), maxLat: Math.max.apply(null,lats),
-             minLng: Math.min.apply(null,lngs), maxLng: Math.max.apply(null,lngs) };
+    var lats = pts.map(function(p){return p.lat;}), lngs = pts.map(function(p){return p.lng;});
+    return { minLat:Math.min.apply(null,lats), maxLat:Math.max.apply(null,lats),
+             minLng:Math.min.apply(null,lngs), maxLng:Math.max.apply(null,lngs) };
 }
 
-// Slice a convex/simple polygon with a vertical line at lng=x, returning [left, right] polygons
-// (approximate — works well enough for initial slice, user reshapes afterwards)
 function slicePolygonVertical(pts, lngCut) {
-    var left = [], right = [];
-    var n = pts.length;
-    for (var i = 0; i < n; i++) {
-        var a = pts[i];
-        var b = pts[(i+1) % n];
-        var aLeft = a.lng <= lngCut;
-        var bLeft = b.lng <= lngCut;
-        if (aLeft) left.push(L.latLng(a.lat, a.lng));
-        else        right.push(L.latLng(a.lat, a.lng));
-        // Edge crosses the cut line
+    var left=[], right=[], n=pts.length;
+    for (var i=0;i<n;i++) {
+        var a=pts[i], b=pts[(i+1)%n];
+        var aLeft = a.lng <= lngCut, bLeft = b.lng <= lngCut;
+        if (aLeft) left.push(L.latLng(a.lat,a.lng)); else right.push(L.latLng(a.lat,a.lng));
         if (aLeft !== bLeft) {
-            var t   = (lngCut - a.lng) / (b.lng - a.lng);
-            var lat = a.lat + t * (b.lat - a.lat);
-            var cross = L.latLng(lat, lngCut);
-            left.push(cross);
-            right.push(L.latLng(lat, lngCut));
+            var t=(lngCut-a.lng)/(b.lng-a.lng), lat=a.lat+t*(b.lat-a.lat);
+            left.push(L.latLng(lat,lngCut)); right.push(L.latLng(lat,lngCut));
         }
     }
-    if (left.length  < 3) left  = pts.slice();
-    if (right.length < 3) right = pts.slice();
+    if (left.length<3)  left  = pts.slice();
+    if (right.length<3) right = pts.slice();
     return [left, right];
 }
 
-// Split original polygon into N roughly equal vertical slices
 function splitIntoN(pts, n) {
-    if (n <= 1) return [pts];
-    var bb   = polyBounds(pts);
-    var step = (bb.maxLng - bb.minLng) / n;
-    var parts   = [];
-    var current = pts.slice();
-    for (var i = 1; i < n; i++) {
-        var cut  = bb.minLng + step * i;
-        var pair = slicePolygonVertical(current, cut);
-        // pair[0] = left part (done), pair[1] = remainder to slice further
-        parts.push(pair[0]);
-        current = pair[1];
+    if (n<=1) return [pts];
+    var bb=polyBounds(pts), step=(bb.maxLng-bb.minLng)/n, parts=[], current=pts.slice();
+    for (var i=1;i<n;i++) {
+        var pair=slicePolygonVertical(current, bb.minLng+step*i);
+        parts.push(pair[0]); current=pair[1];
     }
     parts.push(current);
-    // Reverse so part 1 (index 0 = Plot 1) is the leftmost, etc.
-    // Actually keep order: parts[0]=leftmost, parts[n-1]=rightmost
-    // Plot 1 = auto-remainder of whatever is unclaimed, so push all as editable initially
-    // We will designate parts[0] as Plot 1 (remainder) and parts[1..n-1] as editable
     return parts;
-}
-
-// Compute Part 1 (Plot 1) = original minus union of all other parts
-// Simple approach: take original vertices that aren't inside any other part,
-// plus the boundary vertices of each other part that ARE inside the original
-function computePartA(originalPts, otherParts) {
-    if (!otherParts.length) return originalPts.slice();
-    // Collect all candidate points
-    var candidates = originalPts.filter(function(p) {
-        return !otherParts.some(function(poly) { return pointInPolygon(p, poly); });
-    });
-    otherParts.forEach(function(poly) {
-        poly.forEach(function(p) {
-            if (pointInPolygon(p, originalPts) && !candidates.some(function(c) { return Math.abs(c.lat-p.lat)<1e-8 && Math.abs(c.lng-p.lng)<1e-8; })) {
-                candidates.push(p);
-            }
-        });
-    });
-    if (candidates.length < 3) return originalPts.slice();
-    // Sort by angle from centroid to give a valid polygon
-    var cLat = candidates.reduce(function(s,p){return s+p.lat;},0)/candidates.length;
-    var cLng = candidates.reduce(function(s,p){return s+p.lng;},0)/candidates.length;
-    candidates.sort(function(a,b) {
-        return Math.atan2(a.lat-cLat, a.lng-cLng) - Math.atan2(b.lat-cLat, b.lng-cLng);
-    });
-    return candidates;
 }
 
 // ── Vertex dragging ───────────────────────────────────────────
 function makeDraggableVertex(latlng, color, markerArray, onDrag) {
     var marker = L.circleMarker(latlng, {
-        radius: 8, color: '#fff', fillColor: color,
-        fillOpacity: 1, weight: 2.5, className: 'divide-vertex'
+        radius:8, color:'#fff', fillColor:color, fillOpacity:1, weight:2.5, className:'divide-vertex'
     }).addTo(map);
-    marker._isDivideVertex = true;
     var dragging = false;
-    marker.on('mousedown touchstart', function(e) {
-        dragging = true;
-        map.dragging.disable();
+    marker.on('mousedown touchstart', function(e){ dragging=true; map.dragging.disable(); L.DomEvent.stop(e); });
+    marker.on('contextmenu', function(e){
         L.DomEvent.stop(e);
+        var idx=markerArray.indexOf(marker);
+        if (idx===-1||markerArray.length<=3) return;
+        markerArray.splice(idx,1); map.removeLayer(marker); onDrag();
     });
-    // Right-click = remove vertex (min 3)
-    marker.on('contextmenu', function(e) {
-        L.DomEvent.stop(e);
-        var idx = markerArray.indexOf(marker);
-        if (idx === -1 || markerArray.length <= 3) return;
-        markerArray.splice(idx, 1);
-        map.removeLayer(marker);
-        onDrag();
-    });
-    map.on('mousemove touchmove', function(e) {
+    map.on('mousemove touchmove', function(e){
         if (!dragging) return;
-        var clamped = clampToPolygon(e.latlng, divideOriginalLatlngs);
-        marker.setLatLng(clamped);
-        onDrag();
+        var clamped=clampToPolygon(e.latlng, divideOriginalLatlngs);
+        marker.setLatLng(clamped); onDrag();
     });
-    map.on('mouseup touchend', function() {
-        if (dragging) { dragging = false; map.dragging.enable(); }
-    });
+    map.on('mouseup touchend', function(){ if(dragging){dragging=false;map.dragging.enable();} });
     return marker;
 }
 
 function makeMidpointMarker(pt, color, markerArray, insertAfterIdx, onInsert) {
-    var m = L.circleMarker(pt, {
-        radius: 5, color: color, fillColor: '#fff',
-        fillOpacity: 0.9, weight: 2, opacity: 0.7, className: 'divide-vertex'
-    }).addTo(map);
-    m._isMidpoint = true;
-    m.on('mousedown touchstart click', function(e) {
-        L.DomEvent.stop(e);
-        onInsert(pt, insertAfterIdx);
-    });
+    var m=L.circleMarker(pt,{radius:5,color:color,fillColor:'#fff',fillOpacity:0.9,weight:2,opacity:0.7,className:'divide-vertex'}).addTo(map);
+    m._isMidpoint=true;
+    m.on('mousedown touchstart click', function(e){ L.DomEvent.stop(e); onInsert(pt, insertAfterIdx); });
     return m;
 }
 
-// ── Rebuild layers & markers for one editable part ────────────
+// ── Rebuild one part's polygon + midpoint handles ─────────────
 function rebuildPartDisplay(partIdx) {
-    // partIdx: 1..N-1 (0 = Part A, never rebuilt directly)
-    var color = DIVIDE_COLORS[partIdx % DIVIDE_COLORS.length];
+    var color    = DIVIDE_COLORS[partIdx % DIVIDE_COLORS.length];
     var vMarkers = dividePartVtxMarkers[partIdx];
     var mMarkers = dividePartMidpts[partIdx];
-    var pts = vMarkers.map(function(m) { return m.getLatLng(); });
+    if (!vMarkers) return;
+    var pts = vMarkers.map(function(m){ return m.getLatLng(); });
 
-    // Update the polygon
     if (dividePartLayers[partIdx]) dividePartLayers[partIdx].setLatLngs(pts);
 
-    // Rebuild midpoints
-    mMarkers.forEach(function(m) { map.removeLayer(m); });
+    // Remove old midpoints
+    mMarkers.forEach(function(m){ map.removeLayer(m); });
     mMarkers.length = 0;
 
+    // Only draw midpoints for the currently selected part
     if (divideActiveSublotIdx === partIdx) {
-        pts.forEach(function(pt, i) {
-            var next = pts[(i+1) % pts.length];
-            var mid  = L.latLng((pt.lat+next.lat)/2, (pt.lng+next.lng)/2);
-            var mp   = makeMidpointMarker(mid, color, vMarkers, i, function(insertPt, afterIdx) {
-                var newM = makeDraggableVertex(insertPt, color, vMarkers, function() { rebuildPartDisplay(partIdx); rebuildPartA(); });
+        pts.forEach(function(pt, i){
+            var next=pts[(i+1)%pts.length];
+            var mid=L.latLng((pt.lat+next.lat)/2,(pt.lng+next.lng)/2);
+            var mp=makeMidpointMarker(mid, color, vMarkers, i, function(insertPt, afterIdx){
+                var newM=makeDraggableVertex(insertPt, color, vMarkers, function(){
+                    rebuildPartDisplay(partIdx); rebuildPartA_silent();
+                });
                 vMarkers.splice(afterIdx+1, 0, newM);
-                rebuildPartDisplay(partIdx);
-                rebuildPartA();
+                rebuildPartDisplay(partIdx); rebuildPartA_silent();
             });
             mMarkers.push(mp);
         });
     }
 
-    rebuildPartA();
-    updateDividePanel();
+    rebuildPartA_silent();
 }
 
-// Recompute and redraw Part A (Plot 1 = remainder)
-function rebuildPartA() {
+// Recompute Part 1 polygon WITHOUT re-rendering the panel (preserves owner inputs)
+function rebuildPartA_silent() {
     var otherParts = [];
-    for (var i = 1; i < divideTotalParts; i++) {
-        if (dividePartVtxMarkers[i] && dividePartVtxMarkers[i].length >= 3) {
-            otherParts.push(dividePartVtxMarkers[i].map(function(m) { return m.getLatLng(); }));
+    for (var i=1; i<divideTotalParts; i++) {
+        if (dividePartVtxMarkers[i] && dividePartVtxMarkers[i].length>=3) {
+            otherParts.push(dividePartVtxMarkers[i].map(function(m){ return m.getLatLng(); }));
         }
     }
     var apts = computePartA(divideOriginalLatlngs, otherParts);
     if (dividePartLayers[0]) dividePartLayers[0].setLatLngs(apts);
     dividePartMarkers[0] = apts;
-    updateDivideAreas();
+    // Update area labels in-place without rebuilding the whole panel
+    updateDivideAreaLabels();
 }
+
+function computePartA(originalPts, otherParts) {
+    if (!otherParts.length) return originalPts.slice();
+    var candidates = originalPts.filter(function(p){
+        return !otherParts.some(function(poly){ return pointInPolygon(p,poly); });
+    });
+    otherParts.forEach(function(poly){
+        poly.forEach(function(p){
+            if (pointInPolygon(p,originalPts) && !candidates.some(function(c){ return Math.abs(c.lat-p.lat)<1e-8&&Math.abs(c.lng-p.lng)<1e-8; }))
+                candidates.push(p);
+        });
+    });
+    if (candidates.length<3) return originalPts.slice();
+    var cLat=candidates.reduce(function(s,p){return s+p.lat;},0)/candidates.length;
+    var cLng=candidates.reduce(function(s,p){return s+p.lng;},0)/candidates.length;
+    candidates.sort(function(a,b){ return Math.atan2(a.lat-cLat,a.lng-cLng)-Math.atan2(b.lat-cLat,b.lng-cLng); });
+    return candidates;
+}
+
+// Update only the area text spans without rebuilding the whole panel
+function updateDivideAreaLabels() {
+    for (var i=0; i<divideTotalParts; i++) {
+        var el = document.getElementById('divide-area-label-'+i);
+        if (!el) continue;
+        var pts;
+        if (i===0) {
+            pts = dividePartMarkers[0] || divideOriginalLatlngs;
+        } else {
+            pts = (dividePartVtxMarkers[i]||[]).map(function(m){ return m.getLatLng(); });
+        }
+        var area = pts.length>=3 ? polygonAreaSqm(pts) : 0;
+        el.textContent = area>0 ? Math.round(area).toLocaleString()+' sqm · '+(area/10000).toFixed(4)+' ha' : '—';
+    }
+}
+
+function updateDivideAreas() { updateDivideAreaLabels(); }
 
 // ── Select a part to edit ─────────────────────────────────────
 function selectDividePart(partIdx) {
-    if (partIdx === 0) return; // Part A is auto, can't manually edit
+    if (partIdx===0) return;
     var prev = divideActiveSublotIdx;
     divideActiveSublotIdx = partIdx;
 
-    // Update all layer styles
-    for (var i = 0; i < divideTotalParts; i++) {
+    // Update polygon styles
+    for (var i=0; i<divideTotalParts; i++) {
         if (!dividePartLayers[i]) continue;
-        var c = DIVIDE_COLORS[i % DIVIDE_COLORS.length];
-        var isActive = (i === partIdx);
-        dividePartLayers[i].setStyle({
-            color: c, weight: isActive ? 2.5 : 1.5,
-            fillOpacity: isActive ? 0.35 : 0.15,
-            dashArray: i === 0 ? '4,3' : null
-        });
+        var c=DIVIDE_COLORS[i%DIVIDE_COLORS.length], isActive=(i===partIdx);
+        dividePartLayers[i].setStyle({ color:c, weight:isActive?2.5:1.5, fillOpacity:isActive?0.35:0.15, dashArray:i===0?'4,3':null });
     }
 
-    // Remove old vertex markers for previously active part
-    if (prev !== null && prev !== partIdx && prev > 0) {
-        if (dividePartVtxMarkers[prev]) dividePartVtxMarkers[prev].forEach(function(m) { map.removeLayer(m); });
-        if (dividePartMidpts[prev])     dividePartMidpts[prev].forEach(function(m) { map.removeLayer(m); });
-        dividePartVtxMarkers[prev] = rebuildVertexMarkersForPart(prev, false);
-        dividePartMidpts[prev] = [];
+    // Hide handles on previously active part, store its current positions
+    if (prev!==null && prev!==partIdx && prev>0) {
+        var prevMarkers = dividePartVtxMarkers[prev] || [];
+        // Save current positions back to dividePartMarkers
+        dividePartMarkers[prev] = prevMarkers.map(function(m){ return m.getLatLng(); });
+        prevMarkers.forEach(function(m){ map.removeLayer(m); });
+        (dividePartMidpts[prev]||[]).forEach(function(m){ map.removeLayer(m); });
+        dividePartVtxMarkers[prev] = [];
+        dividePartMidpts[prev]     = [];
     }
 
-    // Build/show vertex markers for newly active part
-    if (dividePartVtxMarkers[partIdx]) dividePartVtxMarkers[partIdx].forEach(function(m) { map.removeLayer(m); });
-    dividePartVtxMarkers[partIdx] = rebuildVertexMarkersForPart(partIdx, true);
-    dividePartMidpts[partIdx] = [];
-
-    rebuildPartDisplay(partIdx);
-    updateDividePanel();
-}
-
-function rebuildVertexMarkersForPart(partIdx, withHandles) {
-    var color = DIVIDE_COLORS[partIdx % DIVIDE_COLORS.length];
-    var pts = dividePartMarkers[partIdx] || [];
-    if (!withHandles) {
-        // Remove old, return empty (polygon still shows)
-        return [];
-    }
-    var arr = [];
-    pts.forEach(function(pt) {
-        var m = makeDraggableVertex(pt, color, arr, function() {
-            dividePartMarkers[partIdx] = arr.map(function(m2) { return m2.getLatLng(); });
+    // Build handles for newly active part
+    var arr = [], color = DIVIDE_COLORS[partIdx%DIVIDE_COLORS.length];
+    var pts  = dividePartMarkers[partIdx] || [];
+    pts.forEach(function(pt){
+        var m = makeDraggableVertex(pt, color, arr, function(){
+            dividePartMarkers[partIdx] = arr.map(function(m2){ return m2.getLatLng(); });
             rebuildPartDisplay(partIdx);
         });
         arr.push(m);
     });
-    return arr;
+    dividePartVtxMarkers[partIdx] = arr;
+    dividePartMidpts[partIdx]     = [];
+    rebuildPartDisplay(partIdx);
+
+    // Update Edit button labels without full panel rebuild
+    for (var j=1; j<divideTotalParts; j++) {
+        var btn = document.getElementById('divide-edit-btn-'+j);
+        if (!btn) continue;
+        var c2 = DIVIDE_COLORS[j%DIVIDE_COLORS.length];
+        if (j===partIdx) {
+            btn.textContent='✏ Editing'; btn.style.background=c2; btn.style.color='white'; btn.style.borderColor=c2;
+        } else {
+            btn.textContent='✏ Edit'; btn.style.background='#f5f5f5'; btn.style.color='#555'; btn.style.borderColor='#ddd';
+        }
+    }
 }
 
-// ── Build the sidebar panel ───────────────────────────────────
-function updateDividePanel() {
-    var lotId = divideCurrentLotId;
-    var sub   = document.getElementById('lot-subpanel-' + lotId);
+// ── Render the divide panel (called once, then only labels update) ──
+function renderDividePanel(lotId) {
+    var sub = document.getElementById('lot-subpanel-'+lotId);
     if (!sub) return;
 
+    var originalOwner = (((currentLotSurvey?currentLotSurvey.lots||[]:[]).find(function(l){return l.id===lotId;})||{}).owner_name||'');
+
     var partsHtml = '';
-    for (var i = 0; i < divideTotalParts; i++) {
-        var c     = DIVIDE_COLORS[i % DIVIDE_COLORS.length];
-        var label = 'Plot ' + DIVIDE_LABELS[i];
-        var pts   = i === 0 ? (dividePartMarkers[0] || divideOriginalLatlngs) :
-                    (dividePartVtxMarkers[i] ? dividePartVtxMarkers[i].map(function(m) { return m.getLatLng(); }) : []);
-        var area  = pts.length >= 3 ? polygonAreaSqm(pts) : 0;
-        var isActive = (divideActiveSublotIdx === i);
-        var isA = (i === 0);
-        var border = isActive ? '2.5px solid ' + c : '1.5px solid ' + c;
-        var bg = isActive ? '#f0f4ff' : 'white';
-        var editBtn = isA ? '<span style="font-size:10px;color:#aaa;font-style:italic">auto-fills remainder</span>'
-            : '<button onclick="selectDividePart(' + i + ')" style="font-size:10.5px;padding:3px 9px;background:' + (isActive ? c : '#f5f5f5') + ';color:' + (isActive ? 'white' : '#555') + ';border:1px solid ' + (isActive ? c : '#ddd') + ';border-radius:5px;cursor:pointer">' + (isActive ? '✏ Editing' : '✏ Edit') + '</button>';
-        var ownerInput = '<input type="text" id="divide-owner-' + i + '" class="form-input" placeholder="Owner name for ' + label + '" style="font-size:11.5px;margin-top:5px"' + (i === 0 ? ' value="' + (((currentLotSurvey ? currentLotSurvey.lots||[] : []).find(function(l){return l.id===lotId;})||{}).owner_name||'').replace(/"/g,'&quot;') + '"' : '') + '>';
+    for (var i=0; i<divideTotalParts; i++) {
+        var c     = DIVIDE_COLORS[i%DIVIDE_COLORS.length];
+        var label = 'Plot '+DIVIDE_LABELS[i];
+        var isA   = (i===0);
+        var isActive = (divideActiveSublotIdx===i);
+
+        var editBtnHtml = isA
+            ? '<span style="font-size:10px;color:#aaa;font-style:italic">auto-fills</span>'
+            : '<button id="divide-edit-btn-'+i+'" onclick="selectDividePart('+i+')" style="font-size:10.5px;padding:3px 9px;background:'+(isActive?c:'#f5f5f5')+';color:'+(isActive?'white':'#555')+';border:1px solid '+(isActive?c:'#ddd')+';border-radius:5px;cursor:pointer">'+(isActive?'✏ Editing':'✏ Edit')+'</button>';
+
         partsHtml +=
-            '<div style="padding:8px 10px;border:' + border + ';border-radius:8px;background:' + bg + ';margin-bottom:6px">' +
-            '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:2px">' +
-            '<span style="font-size:12px;font-weight:700;color:' + c + '">' + label + '</span>' +
-            editBtn +
+            '<div style="padding:8px 10px;border:1.5px solid '+c+';border-radius:8px;background:white;margin-bottom:6px">' +
+            '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:3px">' +
+            '<span style="font-size:12px;font-weight:700;color:'+c+'">'+label+'</span>' +
+            editBtnHtml +
             '</div>' +
-            '<div style="font-size:10.5px;color:#888">' + (area > 0 ? Math.round(area).toLocaleString() + ' sqm · ' + (area/10000).toFixed(4) + ' ha' : '—') + '</div>' +
-            ownerInput +
+            '<div id="divide-area-label-'+i+'" style="font-size:10.5px;color:#888;margin-bottom:4px">—</div>' +
+            '<input type="text" id="divide-owner-'+i+'" class="form-input" placeholder="Owner name for '+label+'" style="font-size:11.5px"'+(isA?' value="'+originalOwner.replace(/"/g,'&quot;')+'"':'')+'>'+
             '</div>';
     }
 
     sub.innerHTML =
         '<div class="divide-panel">' +
-        '<div class="divide-panel-title"><i class="fas fa-cut" style="margin-right:6px"></i>Dividing into ' + divideTotalParts + ' Plots</div>' +
-        '<p style="font-size:11px;color:#666;margin-bottom:10px">Click <strong>✏ Edit</strong> on any plot to select it, then drag its corner handles on the map. Right-click a handle to remove it. Click midpoint dots to add more corners.</p>' +
-        '<div style="margin-bottom:10px">' + partsHtml + '</div>' +
-        '<div style="font-size:10.5px;color:#e53935;margin-bottom:8px"><i class="fas fa-exclamation-triangle" style="margin-right:3px"></i>Plot 1 auto-fills unclaimed area. Plots cannot go outside the original boundary.</div>' +
+        '<div class="divide-panel-title"><i class="fas fa-cut" style="margin-right:6px"></i>Dividing into '+divideTotalParts+' Plots</div>' +
+        '<p style="font-size:11px;color:#666;margin-bottom:10px">Click <strong>✏ Edit</strong> on a plot to drag its corners. Right-click a corner to remove it. Click edge midpoints to add corners.</p>' +
+        '<div style="margin-bottom:10px">'+partsHtml+'</div>' +
+        '<div style="font-size:10.5px;color:#e53935;margin-bottom:8px"><i class="fas fa-exclamation-triangle" style="margin-right:3px"></i>Plot 1 auto-fills unclaimed area. Plots stay inside the original boundary.</div>' +
         '<div style="display:flex;gap:8px">' +
-        '<button onclick="cancelInlineDivide(' + lotId + ')" style="flex:1;padding:7px;background:#f5f5f5;color:#555;border:none;border-radius:7px;cursor:pointer;font-size:12px">Cancel</button>' +
-        '<button onclick="saveInlineDivide(' + lotId + ')" style="flex:1;padding:7px;background:#1a3d1a;color:white;border:none;border-radius:7px;cursor:pointer;font-size:12px;font-weight:700"><i class="fas fa-save" style="margin-right:5px"></i>Save Division</button>' +
+        '<button onclick="cancelInlineDivide('+lotId+')" style="flex:1;padding:7px;background:#f5f5f5;color:#555;border:none;border-radius:7px;cursor:pointer;font-size:12px">Cancel</button>' +
+        '<button onclick="saveInlineDivide('+lotId+')" style="flex:1;padding:7px;background:#1a3d1a;color:white;border:none;border-radius:7px;cursor:pointer;font-size:12px;font-weight:700"><i class="fas fa-save" style="margin-right:5px"></i>Save Division</button>' +
         '</div></div>';
+
+    updateDivideAreaLabels();
 }
 
-// ── updateDivideAreas — update area labels live ───────────────
-function updateDivideAreas() {
-    // Live area update — panel re-renders via updateDividePanel()
-}
+// updateDividePanel kept as alias — only updates labels now, never rebuilds HTML
+function updateDividePanel() { updateDivideAreaLabels(); }
 
 // ── Entry point ───────────────────────────────────────────────
 function startInlineDivide(lotId) {
     var survey = currentLotSurvey;
-    var lot    = (survey ? survey.lots || [] : []).find(function(l) { return l.id === lotId; });
+    var lot    = (survey?survey.lots||[]:[]).find(function(l){ return l.id===lotId; });
     if (!lot) return;
     divideCurrentLotId = lotId;
 
-    // Parse polygon
     var polygons = [];
-    if (Array.isArray(lot.polygons)) {
-        polygons = lot.polygons;
-    } else {
-        try { polygons = JSON.parse(lot.polygons || '[]'); } catch(e) {}
-    }
-    if (!polygons.length || polygons[0].length < 3) {
-        showAlert('error', 'Lot has no drawable polygon.'); return;
-    }
-    divideOriginalLatlngs = polygons[0].map(function(c) {
-        return Array.isArray(c) ? L.latLng(c[0], c[1]) : L.latLng(c.lat, c.lng);
+    if (Array.isArray(lot.polygons)) polygons = lot.polygons;
+    else { try { polygons=JSON.parse(lot.polygons||'[]'); } catch(e){} }
+    if (!polygons.length || polygons[0].length<3) { showAlert('error','Lot has no drawable polygon.'); divideCurrentLotId=null; return; }
+
+    divideOriginalLatlngs = polygons[0].map(function(c){
+        return Array.isArray(c)?L.latLng(c[0],c[1]):L.latLng(c.lat,c.lng);
     });
 
-    var sub     = document.getElementById('lot-subpanel-' + lotId);
-    var inputId = 'divide-count-input-' + lotId;
-    var errorId = 'divide-count-error-' + lotId;
+    var sub     = document.getElementById('lot-subpanel-'+lotId);
+    var inputId = 'divide-count-input-'+lotId;
+    var errorId = 'divide-count-error-'+lotId;
     sub.innerHTML =
-        '<div class="divide-panel">' +
-        '<div class="divide-panel-title"><i class="fas fa-cut" style="margin-right:6px"></i>Divide Plot</div>' +
-        '<p style="font-size:12px;color:#555;margin-bottom:12px">How many parts do you want to divide this lot into?</p>' +
-        '<div style="display:flex;align-items:center;gap:10px;margin-bottom:6px">' +
-        '<label style="font-size:12px;font-weight:600;color:#333;white-space:nowrap">Number of parts:</label>' +
-        '<input type="number" id="' + inputId + '" min="2" max="10" value="2"' +
-        ' style="width:70px;padding:7px 10px;border:2px solid #1a2744;border-radius:8px;font-size:16px;font-weight:700;text-align:center;color:#1a2744;outline:none">' +
-        '</div>' +
-        '<div id="' + errorId + '" style="font-size:11.5px;color:#e53935;margin-bottom:8px;display:none"><i class="fas fa-exclamation-circle" style="margin-right:4px"></i>Enter a number between 2 and 10.</div>' +
-        '<div style="display:flex;gap:8px;margin-top:10px">' +
-        '<button onclick="cancelInlineDivide(' + lotId + ')" ' +
-        'style="flex:1;padding:8px;background:#f5f5f5;color:#555;border:none;border-radius:7px;cursor:pointer;font-size:12px">Cancel</button>' +
-        '<button onclick="confirmDivideCount(' + lotId + ')" ' +
-        'style="flex:1;padding:8px;background:#1a2744;color:white;border:none;border-radius:7px;cursor:pointer;font-size:12px;font-weight:700"><i class="fas fa-cut" style="margin-right:5px"></i>Start Dividing</button>' +
+        '<div class="divide-panel">'+
+        '<div class="divide-panel-title"><i class="fas fa-cut" style="margin-right:6px"></i>Divide Plot</div>'+
+        '<p style="font-size:12px;color:#555;margin-bottom:12px">How many parts do you want to divide this lot into?</p>'+
+        '<div style="display:flex;align-items:center;gap:10px;margin-bottom:6px">'+
+        '<label style="font-size:12px;font-weight:600;color:#333;white-space:nowrap">Number of parts:</label>'+
+        '<input type="number" id="'+inputId+'" min="2" max="10" value="2" style="width:70px;padding:7px 10px;border:2px solid #1a2744;border-radius:8px;font-size:16px;font-weight:700;text-align:center;color:#1a2744;outline:none">'+
+        '</div>'+
+        '<div id="'+errorId+'" style="font-size:11.5px;color:#e53935;margin-bottom:8px;display:none"><i class="fas fa-exclamation-circle" style="margin-right:4px"></i>Enter a number between 2 and 10.</div>'+
+        '<div style="display:flex;gap:8px;margin-top:10px">'+
+        '<button onclick="cancelInlineDivide('+lotId+')" style="flex:1;padding:8px;background:#f5f5f5;color:#555;border:none;border-radius:7px;cursor:pointer;font-size:12px">Cancel</button>'+
+        '<button onclick="confirmDivideCount('+lotId+')" style="flex:1;padding:8px;background:#1a2744;color:white;border:none;border-radius:7px;cursor:pointer;font-size:12px;font-weight:700"><i class="fas fa-cut" style="margin-right:5px"></i>Start Dividing</button>'+
         '</div></div>';
 
-    setTimeout(function() {
-        var inp = document.getElementById(inputId);
-        if (inp) { inp.focus(); inp.select(); }
-    }, 50);
+    setTimeout(function(){ var inp=document.getElementById(inputId); if(inp){inp.focus();inp.select();} },50);
 }
 
 function confirmDivideCount(lotId) {
-    var inputId = 'divide-count-input-' + lotId;
-    var errorId = 'divide-count-error-' + lotId;
-    var inp   = document.getElementById(inputId);
-    var errEl = document.getElementById(errorId);
-    var count = inp ? parseInt(inp.value) : NaN;
-    if (isNaN(count) || count < 2 || count > 10) {
-        if (errEl) errEl.style.display = 'block';
-        if (inp) inp.focus();
-        return;
-    }
-    if (errEl) errEl.style.display = 'none';
+    var inp=document.getElementById('divide-count-input-'+lotId);
+    var errEl=document.getElementById('divide-count-error-'+lotId);
+    var count=inp?parseInt(inp.value):NaN;
+    if (isNaN(count)||count<2||count>10) { if(errEl)errEl.style.display='block'; if(inp)inp.focus(); return; }
+    if (errEl) errEl.style.display='none';
     startDivideWithCount(lotId, count);
 }
 
 function startDivideWithCount(lotId, count) {
     divideTotalParts      = count;
-    divideActiveSublotIdx = 1; // start editing Plot 2 (Plot 1 auto-fills)
+    divideActiveSublotIdx = 1;
     cleanupDivideLayers();
     setDivideMode(true);
 
-    // Draw boundary outline
-    divideBoundaryLayer = L.polygon(divideOriginalLatlngs, {
-        color: '#ff9800', weight: 2.5, fill: false, dashArray: '6,4'
-    }).addTo(map);
+    divideBoundaryLayer = L.polygon(divideOriginalLatlngs,{color:'#ff9800',weight:2.5,fill:false,dashArray:'6,4'}).addTo(map);
+    try { map.fitBounds(L.polygon(divideOriginalLatlngs).getBounds(),{padding:[50,50]}); } catch(e){}
 
-    try { map.fitBounds(L.polygon(divideOriginalLatlngs).getBounds(), { padding: [50,50] }); } catch(e) {}
-
-    // Split into N initial slices
     var slices = splitIntoN(divideOriginalLatlngs, count);
 
     dividePartLayers     = [];
@@ -2585,25 +2528,24 @@ function startDivideWithCount(lotId, count) {
     dividePartVtxMarkers = [];
     dividePartMidpts     = [];
 
-    for (var i = 0; i < count; i++) {
-        var c   = DIVIDE_COLORS[i % DIVIDE_COLORS.length];
-        var pts = slices[i] || divideOriginalLatlngs.slice();
-        dividePartMarkers[i] = pts.slice();
+    for (var i=0; i<count; i++) {
+        var c   = DIVIDE_COLORS[i%DIVIDE_COLORS.length];
+        var pts = (slices[i]||divideOriginalLatlngs).slice();
+        // Store as plain LatLng objects
+        dividePartMarkers[i] = pts.map(function(p){ return L.latLng(p.lat,p.lng); });
 
-        var layer = L.polygon(pts, {
-            color: c,
-            weight: i === 1 ? 2.5 : 1.5,
-            fillColor: c,
-            fillOpacity: i === 0 ? 0.1 : (i === 1 ? 0.35 : 0.2),
-            dashArray: i === 0 ? '4,3' : null,
-            interactive: true
+        var layer = L.polygon(pts,{
+            color:c, weight:i===1?2.5:1.5, fillColor:c,
+            fillOpacity:i===0?0.1:(i===1?0.35:0.2),
+            dashArray:i===0?'4,3':null, interactive:true
         }).addTo(map);
 
-        // Click on polygon to select it for editing
-        (function(idx) {
-            layer.on('click', function(e) {
-                L.DomEvent.stop(e);
-                if (idx > 0) selectDividePart(idx);
+        // Click polygon → select for editing (stop propagation so underlying survey layer isn't triggered)
+        (function(idx){
+            layer.on('click', function(e){
+                L.DomEvent.stopPropagation(e);
+                L.DomEvent.preventDefault(e);
+                if (idx>0) selectDividePart(idx);
             });
         })(i);
 
@@ -2612,93 +2554,98 @@ function startDivideWithCount(lotId, count) {
         dividePartMidpts[i]     = [];
     }
 
-    // Build vertex markers for first editable part (Plot 2 = index 1)
-    dividePartVtxMarkers[1] = rebuildVertexMarkersForPart(1, true);
+    // Build handles for Plot 2 (index 1) immediately
+    var arr=[], color=DIVIDE_COLORS[1%DIVIDE_COLORS.length];
+    dividePartMarkers[1].forEach(function(pt){
+        var m=makeDraggableVertex(pt, color, arr, function(){
+            dividePartMarkers[1]=arr.map(function(m2){ return m2.getLatLng(); });
+            rebuildPartDisplay(1);
+        });
+        arr.push(m);
+    });
+    dividePartVtxMarkers[1] = arr;
     dividePartMidpts[1]     = [];
-    rebuildPartDisplay(1);
 
-    updateDividePanel();
+    // Render the panel once
+    renderDividePanel(lotId);
+    // Build midpoints for the initial active part
+    rebuildPartDisplay(1);
 }
 
 function cleanupDivideLayers() {
-    if (divideBoundaryLayer) { map.removeLayer(divideBoundaryLayer); divideBoundaryLayer = null; }
-    dividePartLayers.forEach(function(l) { if (l) map.removeLayer(l); });
-    dividePartVtxMarkers.forEach(function(arr) { (arr||[]).forEach(function(m) { map.removeLayer(m); }); });
-    dividePartMidpts.forEach(function(arr)     { (arr||[]).forEach(function(m) { map.removeLayer(m); }); });
-    dividePartLayers     = [];
-    dividePartMarkers    = [];
-    dividePartVtxMarkers = [];
-    dividePartMidpts     = [];
-    divideEditMarkers    = []; // legacy
-    divideOriginalLatlngs = [];
-    divideActiveSublotIdx = null;
+    if (divideBoundaryLayer) { map.removeLayer(divideBoundaryLayer); divideBoundaryLayer=null; }
+    dividePartLayers.forEach(function(l){ if(l)map.removeLayer(l); });
+    dividePartVtxMarkers.forEach(function(arr){ (arr||[]).forEach(function(m){map.removeLayer(m);}); });
+    dividePartMidpts.forEach(function(arr){ (arr||[]).forEach(function(m){map.removeLayer(m);}); });
+    dividePartLayers=[]; dividePartMarkers=[]; dividePartVtxMarkers=[]; dividePartMidpts=[];
+    divideEditMarkers=[]; divideOriginalLatlngs=[]; divideActiveSublotIdx=null;
 }
 
 function cancelInlineDivide(lotId) {
     setDivideMode(false);
     cleanupDivideLayers();
-    var id  = lotId || divideCurrentLotId;
-    var sub = document.getElementById('lot-subpanel-' + id);
-    if (sub) sub.innerHTML = '';
-    divideCurrentLotId = null;
+    var id=lotId||divideCurrentLotId;
+    var sub=document.getElementById('lot-subpanel-'+id);
+    if (sub) sub.innerHTML='';
+    divideCurrentLotId=null;
 }
 
 async function saveInlineDivide(lotId) {
-    // Collect owner names
-    var owners = [];
-    for (var i = 0; i < divideTotalParts; i++) {
-        var inp = document.getElementById('divide-owner-' + i);
-        var val = inp ? inp.value.trim() : '';
+    var owners=[];
+    for (var i=0; i<divideTotalParts; i++) {
+        var inp=document.getElementById('divide-owner-'+i);
+        var val=inp?inp.value.trim():'';
         if (!val) {
-            showAlert('error', 'Enter an owner name for Plot ' + DIVIDE_LABELS[i] + '.');
+            showAlert('error','Enter an owner name for Plot '+DIVIDE_LABELS[i]+'.');
             if (inp) inp.focus();
             return;
         }
         owners.push(val);
     }
 
-    // Build parts array: Plot 1 (index 0) = remainder, rest = vertex positions
-    var parts = [];
-    for (var i = 0; i < divideTotalParts; i++) {
+    var parts=[];
+    for (var i=0; i<divideTotalParts; i++) {
         var pts;
-        if (i === 0) {
-            // Part A: use the auto-computed remainder stored in dividePartMarkers[0]
-            pts = (dividePartMarkers[0] || divideOriginalLatlngs).slice();
+        if (i===0) {
+            pts=(dividePartMarkers[0]||divideOriginalLatlngs).slice();
         } else {
-            pts = (dividePartVtxMarkers[i] || []).map(function(m) { return m.getLatLng(); });
+            pts=(dividePartVtxMarkers[i]||[]).map(function(m){ return m.getLatLng(); });
+            if (pts.length<3) {
+                // Fallback to stored positions
+                pts=(dividePartMarkers[i]||[]).map(function(p){ return L.latLng(p.lat,p.lng); });
+            }
         }
-        if (pts.length < 3) {
-            showAlert('error', 'Plot ' + DIVIDE_LABELS[i] + ' needs at least 3 corners.');
+        if (pts.length<3) {
+            showAlert('error','Plot '+DIVIDE_LABELS[i]+' needs at least 3 corners. Click ✏ Edit and reshape it.');
             return;
         }
         parts.push({
-            owner:   owners[i],
-            polygon: pts.map(function(p) { return [p.lat, p.lng]; }),
-            area:    Math.round(polygonAreaSqm(pts) * 100) / 100
+            owner:  owners[i],
+            polygon:pts.map(function(p){ return [p.lat,p.lng]; }),
+            area:   Math.round(polygonAreaSqm(pts)*100)/100
         });
     }
 
-    var btns = document.querySelectorAll('#lot-subpanel-' + lotId + ' button');
-    btns.forEach(function(b) { b.disabled = true; });
+    var btns=document.querySelectorAll('#lot-subpanel-'+lotId+' button');
+    btns.forEach(function(b){ b.disabled=true; });
     try {
-        var res = await apiFetch('/api/lots/' + lotId + '/divide', 'POST', { parts: parts });
+        var res=await apiFetch('/api/lots/'+lotId+'/divide','POST',{parts:parts});
         if (res.success) {
             cancelInlineDivide(lotId);
             await loadSurveys();
-            var survey = allSurveys.find(function(s) { return (s.lots||[]).some(function(l) { return l.id === lotId; }); });
+            var survey=allSurveys.find(function(s){ return (s.lots||[]).some(function(l){ return l.id===lotId; }); });
             if (survey) { showSurveyDetail(survey); switchTab('surveys'); }
-            showAlert('success', 'Plot divided into ' + parts.length + ' plots.');
+            showAlert('success','Plot divided into '+parts.length+' plots.');
         } else {
-            showAlert('error', res.message || 'Failed to save.');
-            btns.forEach(function(b) { b.disabled = false; });
+            showAlert('error',res.message||'Failed to save.');
+            btns.forEach(function(b){ b.disabled=false; });
         }
     } catch(e) {
-        showAlert('error', e.message);
-        btns.forEach(function(b) { b.disabled = false; });
+        showAlert('error',e.message);
+        btns.forEach(function(b){ b.disabled=false; });
     }
 }
 
-// Legacy alias
 function confirmInlineDivide(lotId) { /* no-op */ }
 
 // Keep old names as no-ops so nothing crashes if called somewhere
