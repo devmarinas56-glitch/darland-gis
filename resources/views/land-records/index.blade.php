@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
@@ -2319,28 +2319,61 @@ function startInlineDivide(lotId) {
     var lot    = (survey ? survey.lots || [] : []).find(function(l) { return l.id === lotId; });
     if (!lot) return;
     divideCurrentLotId = lotId;
+
+    // Parse polygon
     var polygons = [];
-    try { polygons = JSON.parse(lot.polygons || '[]'); } catch(e) {}
-    if (!polygons.length || polygons[0].length < 3) { showAlert('error', 'Lot has no drawable polygon.'); return; }
-    divideOriginalLatlngs = polygons[0].map(function(c) { return Array.isArray(c) ? L.latLng(c[0],c[1]) : L.latLng(c.lat,c.lng); });
+    if (Array.isArray(lot.polygons)) {
+        polygons = lot.polygons;
+    } else {
+        try { polygons = JSON.parse(lot.polygons || '[]'); } catch(e) {}
+    }
+    if (!polygons.length || polygons[0].length < 3) {
+        showAlert('error', 'Lot has no drawable polygon.'); return;
+    }
+    divideOriginalLatlngs = polygons[0].map(function(c) {
+        return Array.isArray(c) ? L.latLng(c[0], c[1]) : L.latLng(c.lat, c.lng);
+    });
 
     var sub = document.getElementById('lot-subpanel-' + lotId);
-    var btns = [2,3,4,5,6].map(function(n) {
-        return '<button onclick="startDivideWithCount(' + lotId + ',' + n + ')" ' +
-            'style="width:38px;height:38px;border-radius:8px;border:2px solid #1a2744;background:white;color:#1a2744;font-size:14px;font-weight:800;cursor:pointer" ' +
-            'onmouseover="this.style.background=\'#1a2744\';this.style.color=\'white\'" ' +
-            'onmouseout="this.style.background=\'white\';this.style.color=\'#1a2744\'">' + n + '</button>';
-    }).join('');
+    var inputId  = 'divide-count-input-' + lotId;
+    var errorId  = 'divide-count-error-' + lotId;
     sub.innerHTML =
         '<div class="divide-panel">' +
         '<div class="divide-panel-title"><i class="fas fa-cut" style="margin-right:6px"></i>Divide Plot</div>' +
-        '<p style="font-size:12px;color:#555;margin-bottom:12px">How many parts to divide into?</p>' +
-        '<div style="display:flex;align-items:center;gap:10px;margin-bottom:14px">' +
-        '<span style="font-size:12px;font-weight:600;color:#333">Parts:</span>' +
-        '<div style="display:flex;gap:6px">' + btns + '</div></div>' +
+        '<p style="font-size:12px;color:#555;margin-bottom:12px">How many parts do you want to divide this lot into?</p>' +
+        '<div style="display:flex;align-items:center;gap:10px;margin-bottom:6px">' +
+        '<label style="font-size:12px;font-weight:600;color:#333;white-space:nowrap">Number of parts:</label>' +
+        '<input type="number" id="' + inputId + '" min="2" max="10" value="2"' +
+        ' style="width:70px;padding:7px 10px;border:2px solid #1a2744;border-radius:8px;font-size:16px;font-weight:700;text-align:center;color:#1a2744;outline:none">' +
+        '</div>' +
+        '<div id="' + errorId + '" style="font-size:11.5px;color:#e53935;margin-bottom:8px;display:none"><i class="fas fa-exclamation-circle" style="margin-right:4px"></i>Enter a number between 2 and 10.</div>' +
+        '<div style="display:flex;gap:8px;margin-top:10px">' +
         '<button onclick="document.getElementById(\'lot-subpanel-' + lotId + '\').innerHTML=\'\'" ' +
-        'style="width:100%;padding:7px;background:#f5f5f5;color:#555;border:none;border-radius:7px;cursor:pointer;font-size:12px">Cancel</button>' +
-        '</div>';
+        'style="flex:1;padding:8px;background:#f5f5f5;color:#555;border:none;border-radius:7px;cursor:pointer;font-size:12px">Cancel</button>' +
+        '<button onclick="confirmDivideCount(' + lotId + ')" ' +
+        'style="flex:1;padding:8px;background:#1a2744;color:white;border:none;border-radius:7px;cursor:pointer;font-size:12px;font-weight:700"><i class="fas fa-cut" style="margin-right:5px"></i>Start Dividing</button>' +
+        '</div></div>';
+
+    // Focus the input
+    setTimeout(function() {
+        var inp = document.getElementById(inputId);
+        if (inp) { inp.focus(); inp.select(); }
+    }, 50);
+}
+
+function confirmDivideCount(lotId) {
+    var inputId = 'divide-count-input-' + lotId;
+    var errorId = 'divide-count-error-' + lotId;
+    var inp = document.getElementById(inputId);
+    var errEl = document.getElementById(errorId);
+    var count = inp ? parseInt(inp.value) : NaN;
+    if (isNaN(count) || count < 2 || count > 10) {
+        if (errEl) errEl.style.display = 'block';
+        if (inp) inp.focus();
+        return;
+    }
+    if (errEl) errEl.style.display = 'none';
+    startDivideWithCount(lotId, count);
 }
 
 function startDivideWithCount(lotId, count) {
@@ -2799,22 +2832,27 @@ function showOverlapWarning(overlaps) {
     ).join('');
 }
 
-// Wrap finishCurrentPolygon — check overlap BEFORE drawing, block if overlap
+// Wrap finishCurrentPolygon — check overlap BEFORE committing, block if overlap
 const _origFinish = finishCurrentPolygon;
 let _overlapChecking = false;
 finishCurrentPolygon = async function() {
     if (_overlapChecking) return;
     _overlapChecking = true;
-    drawingActive = false; // prevent further clicks during async check
+    // Snapshot points before async (drawingActive is already false from finishCurrentPolygon sync flow)
+    const coords = currentPoints.map(function(ll) { return [ll.lat, ll.lng]; });
+    if (coords.length < 3) { _overlapChecking = false; return; }
 
-    const coords = currentPoints.map(ll => [ll.lat, ll.lng]);
+    // Temporarily pause drawing so user can't add more points
+    const wasDrawing = drawingActive;
+    drawingActive = false;
+
     const overlaps = await checkPolygonOverlap(coords);
 
     if (overlaps.length > 0) {
-        const overlapMsg = overlaps.map(o => `Lot ${o.lot_number} (${o.lsn})`).join(', ');
-        cancelCurrentDraw();
+        const overlapMsg = overlaps.map(function(o) { return 'Lot ' + o.lot_number + ' (' + o.lsn + ')'; }).join(', ');
+        cancelLDCDraw();
         document.getElementById('overlapWarning').style.display = 'none';
-        showAlert('error', `<strong>Overlap detected!</strong> Cannot draw here — overlaps with: ${overlapMsg}. Drawing cancelled. Please redraw in a non-overlapping area.`);
+        showAlert('error', '<strong>Overlap detected!</strong> Cannot draw here — overlaps with: ' + overlapMsg + '. Drawing cancelled. Please redraw in a non-overlapping area.');
         _overlapChecking = false;
         return;
     }
@@ -2823,7 +2861,6 @@ finishCurrentPolygon = async function() {
     _overlapChecking = false;
 };
 
-// ══════════════════════════════════════════════════════════════
 // ADD LOT TO EXISTING SURVEY
 // ══════════════════════════════════════════════════════════════
 let addLotDrawing    = false;
@@ -2987,44 +3024,15 @@ function undoAddLotPoint() {
     }
 }
 
-// ── Unified floating-bar cancel / undo ────────────────────────
+// ── // ── Unified floating-bar cancel / undo ────────────────────────
 function cancelCurrentDraw() {
-    if (addLotDrawing)   { cancelAddLotDraw();   return; }
-    if (divideDrawingA)  {
-        divideDrawingA = false;
-        dividePointsA  = [];
-        dividePreviewLG.clearLayers();
-        map.doubleClickZoom.enable();
-        map.getContainer().style.cursor = '';
-        document.getElementById('mapHint').classList.add('hide');
-        hideFloatingBar();
-        restoreModalOverlay('divideLotModal');
-        return;
-    }
-    if (divideDrawingB) {
-        divideDrawingB = false;
-        dividePointsB  = [];
-        dividePreviewLG.clearLayers();
-        map.doubleClickZoom.enable();
-        map.getContainer().style.cursor = '';
-        document.getElementById('mapHint').classList.add('hide');
-        hideFloatingBar();
-        restoreModalOverlay('divideLotModal');
-    }
+    if (addLotDrawing)  { cancelAddLotDraw(); return; }
+    if (drawingActive)  { cancelLDCDraw();    return; }
 }
 
 function undoCurrentDraw() {
-    if (addLotDrawing) { undoAddLotPoint(); return; }
-    if (divideDrawingA && dividePointsA.length > 0) {
-        dividePointsA.pop();
-        dividePreviewLG.clearLayers();
-        if (dividePointsA.length >= 2) L.polyline(dividePointsA, { color:'#1976d2', dashArray:'5,4' }).addTo(dividePreviewLG);
-    }
-    if (divideDrawingB && dividePointsB.length > 0) {
-        dividePointsB.pop();
-        dividePreviewLG.clearLayers();
-        if (dividePointsB.length >= 2) L.polyline(dividePointsB, { color:'#e53935', dashArray:'5,4' }).addTo(dividePreviewLG);
-    }
+    if (addLotDrawing)  { undoAddLotPoint();  return; }
+    if (drawingActive)  { undoLastPoint();    return; }
 }
 
 // Hook into map click/dblclick for add-lot mode
@@ -3118,10 +3126,87 @@ let divideLayerA    = null;
 let divideLayerB    = null;
 let dividePreviewLG = L.layerGroup().addTo(map);
 
-// Old openDivideLotModal / closeDivideLotModal / startDivideDrawA/B / saveDivideLot
-// are REMOVED � replaced by startInlineDivide() in the inline lot detail panel.
 function openDivideLotModal(lotId) { startInlineDivide(lotId); }
-function closeDivideLotModal()    { /* no-op � inline divide uses cancelInlineDivide */ }
+function closeDivideLotModal()     { /* no-op */ }
+
+// ── Floating bar / modal-collapse helpers ─────────────────────
+function showFloatingBar(msg, color) {
+    var h = document.getElementById('mapHint');
+    if (h) {
+        h.innerHTML = '<i class="fas fa-draw-polygon"></i> ' + msg + ' — Double-click to finish.';
+        h.classList.remove('hide');
+        if (color) h.style.background = color;
+    }
+}
+function hideFloatingBar() {
+    var h = document.getElementById('mapHint');
+    if (h) { h.classList.add('hide'); h.style.background = ''; }
+}
+function collapseModalOverlay(modalId) {
+    var modal = document.getElementById(modalId);
+    if (!modal) return;
+    modal.setAttribute('data-orig-bg', modal.style.background || '');
+    modal.style.background    = 'transparent';
+    modal.style.pointerEvents = 'none';
+    var inner = modal.firstElementChild;
+    if (inner) {
+        inner.setAttribute('data-orig-inner', inner.style.cssText || '');
+        inner.style.cssText = 'pointer-events:all;position:fixed;top:10px;right:10px;padding:8px 12px;border-radius:10px;background:white;box-shadow:0 4px 20px rgba(0,0,0,0.25);display:flex;gap:8px;align-items:center;width:auto;z-index:10001';
+        Array.from(inner.children).forEach(function(c) {
+            if (c.id !== 'addLotDrawControls') { c.setAttribute('data-hidden','1'); c.style.display = 'none'; }
+        });
+    }
+}
+function restoreModalOverlay(modalId) {
+    var modal = document.getElementById(modalId);
+    if (!modal) return;
+    var origBg = modal.getAttribute('data-orig-bg');
+    if (origBg !== null) modal.style.background = origBg;
+    modal.style.pointerEvents = '';
+    var inner = modal.firstElementChild;
+    if (inner) {
+        var origInner = inner.getAttribute('data-orig-inner');
+        if (origInner !== null) inner.style.cssText = origInner;
+        Array.from(inner.children).forEach(function(c) {
+            if (c.getAttribute('data-hidden') === '1') { c.removeAttribute('data-hidden'); c.style.display = ''; }
+        });
+    }
+}
+
+// ── cancelAddLotDraw ──────────────────────────────────────────
+function cancelAddLotDraw() {
+    addLotDrawing = false;
+    addLotPoints  = [];
+    addLotPreviewLG.clearLayers();
+    if (addLotFinalLayer) { map.removeLayer(addLotFinalLayer); addLotFinalLayer = null; }
+    map.doubleClickZoom.enable();
+    map.getContainer().style.cursor = '';
+    hideFloatingBar();
+    restoreModalOverlay('addLotModal');
+    setAddLotCtrlState('idle');
+}
+
+// ── updateDivideAreas — live area readout in divide step panel ─
+function updateDivideAreas() {
+    var aEl = document.getElementById('divide-inline-areaA');
+    var bEl = document.getElementById('divide-inline-areaB');
+    if (divideVertexMarkersA.length >= 3) {
+        try {
+            var pts = divideVertexMarkersA.map(function(m) { return m.getLatLng(); });
+            if (aEl) aEl.textContent = 'This part: ~' + Math.round(polygonAreaSqm(pts)).toLocaleString() + ' sqm';
+        } catch(e) {}
+    }
+    if (divideEditLayerB) {
+        try {
+            var claimed = divideSubLots.map(function(s) { return s.polygon; });
+            var curPts = divideVertexMarkersA.map(function(m) { return m.getLatLng(); });
+            if (curPts.length >= 3) claimed = claimed.concat([curPts]);
+            var rem = computeRemainderPolygon(divideOriginalLatlngs, claimed.filter(function(c) { return c.length >= 3; }));
+            if (bEl && rem.length >= 3) bEl.textContent = 'Part A (auto): ~' + Math.round(polygonAreaSqm(rem)).toLocaleString() + ' sqm';
+        } catch(e) {}
+    }
+}
+
 
 
 // ══════════════════════════════════════════════════════════════
