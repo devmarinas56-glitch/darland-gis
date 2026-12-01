@@ -22,6 +22,7 @@ return Application::configure(basePath: dirname(__DIR__))
         );
 
         $middleware->redirectGuestsTo('/login');
+        $middleware->validateCsrfTokens(except: ['login', 'monitoring/login']);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         // Handle Token Mismatch (419) — redirect back to login with message
