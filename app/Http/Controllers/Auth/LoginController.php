@@ -32,13 +32,27 @@ class LoginController extends Controller
             }
 
             // FMS roles → signed redirect to File Management System.
-            $fmsRoles = ['fms', 'ajdp', 'ltsp', 'arbdsp', 'program_officer', 'planning_officer'];
-            if (in_array(strtolower($user->role), $fmsRoles)) {
-                $email     = $user->email;
-                $ts        = time();
-                $secret    = env('SSO_SECRET', 'dar-pangasinan-sso-2026-shared-secret');
-                $signature = hash_hmac('sha256', $email . '|' . $ts, $secret);
-                $token     = base64_encode($email . '|' . $ts . '|' . $signature);
+            $fmsEmailRoles = [
+                'admin@dar.gov.ph' => 'admin',
+                'ajdp@dar.gov.ph' => 'ajdp',
+                'ltsp@dar.gov.ph' => 'ltsp',
+                'arbdsp@dar.gov.ph' => 'arbdsp',
+                'programofficer@dar.gov.ph' => 'program_officer',
+                'planningofficer@dar.gov.ph' => 'planning_officer',
+            ];
+            $email = strtolower(trim((string) $user->email));
+            $fmsRole = $fmsEmailRoles[$email] ?? null;
+
+            if (!$fmsRole && in_array(strtolower($user->role), ['fms', 'ajdp', 'ltsp', 'arbdsp', 'program_officer', 'planning_officer'], true)) {
+                $fmsRole = strtolower($user->role);
+                if ($fmsRole === 'fms') $fmsRole = 'admin';
+            }
+
+            if ($fmsRole) {
+                $ts = time();
+                $secret = env('SSO_SECRET', 'dar-pangasinan-sso-2026-shared-secret');
+                $signature = hash_hmac('sha256', $email . '|' . $ts . '|' . $fmsRole, $secret);
+                $token = base64_encode($email . '|' . $ts . '|' . $fmsRole . '|' . $signature);
 
                 return redirect('https://dar-file-management-system.onrender.com/sso?token=' . urlencode($token));
             }
