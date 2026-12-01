@@ -1817,6 +1817,9 @@ function renderSurveyOnMap(survey) {
 
 // ── Lot popup — opens full detail panel in sidebar ────────────
 function openLotPopup(lot, layer) {
+    // Never interrupt an active or pending divide
+    if (divideActive || divideCurrentLotId) return;
+
     // Find the survey this lot belongs to
     const survey = allSurveys.find(s => (s.lots||[]).some(l => l.id === lot.id));
     if (!survey) return;
@@ -1981,7 +1984,13 @@ let currentLotId     = null;
 let currentLotSurvey = null;
 
 function selectLotDetail(lotId, surveyId) {
-    if (divideActive) { showAlert('error', 'Finish or cancel the divide first.'); return; }
+    if (divideActive || divideCurrentLotId) {
+        if (lotId !== divideCurrentLotId) {
+            showAlert('error', 'Finish or cancel the divide first.');
+        }
+        // clicking the same lot row during divide = no-op (don't toggle/wipe)
+        return;
+    }
     if (currentLotId === lotId) {
         currentLotId = null;
         const panel = document.getElementById(`lot-detail-inline-${lotId}`);
@@ -2528,7 +2537,7 @@ function startInlineDivide(lotId) {
         '</div>' +
         '<div id="' + errorId + '" style="font-size:11.5px;color:#e53935;margin-bottom:8px;display:none"><i class="fas fa-exclamation-circle" style="margin-right:4px"></i>Enter a number between 2 and 10.</div>' +
         '<div style="display:flex;gap:8px;margin-top:10px">' +
-        '<button onclick="document.getElementById(\'lot-subpanel-' + lotId + '\').innerHTML=\'\'" ' +
+        '<button onclick="cancelInlineDivide(' + lotId + ')" ' +
         'style="flex:1;padding:8px;background:#f5f5f5;color:#555;border:none;border-radius:7px;cursor:pointer;font-size:12px">Cancel</button>' +
         '<button onclick="confirmDivideCount(' + lotId + ')" ' +
         'style="flex:1;padding:8px;background:#1a2744;color:white;border:none;border-radius:7px;cursor:pointer;font-size:12px;font-weight:700"><i class="fas fa-cut" style="margin-right:5px"></i>Start Dividing</button>' +
@@ -2777,7 +2786,7 @@ function filterSurveys(q) {
 }
 
 function selectSurvey(id) {
-    if (divideActive) { showAlert('error', 'Finish or cancel the divide before selecting another survey.'); return; }
+    if (divideActive || divideCurrentLotId) { showAlert('error', 'Finish or cancel the divide before selecting another survey.'); return; }
     document.querySelectorAll('.lsn-item').forEach(el => el.classList.remove('selected'));
     const el = document.getElementById(`lsn-item-${id}`);
     if (el) el.classList.add('selected');
@@ -2789,6 +2798,9 @@ function selectSurvey(id) {
 }
 
 function showSurveyDetail(survey, selectedLotId = null) {
+    // If a divide is in progress on a lot in this survey, don't re-render (would wipe the divide panel)
+    if (divideCurrentLotId && (survey.lots||[]).some(l => l.id === divideCurrentLotId)) return;
+
     const c = document.getElementById('surveyList');
     const areaPerLot = (survey.total_area / survey.lot_count).toFixed(2);
 
@@ -2826,7 +2838,7 @@ function showSurveyDetail(survey, selectedLotId = null) {
 
     c.innerHTML =
         '<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px">' +
-        '<button onclick="if(divideActive){showAlert(\'error\',\'Finish or cancel the divide first.\');return;}renderSurveyList(allSurveys)" style="background:#f0f0f0;border:none;border-radius:6px;padding:4px 9px;cursor:pointer;font-size:12px"><i class="fas fa-arrow-left"></i></button>' +
+        '<button onclick="if(divideActive||divideCurrentLotId){showAlert(\'error\',\'Finish or cancel the divide first.\');return;}renderSurveyList(allSurveys)" style="background:#f0f0f0;border:none;border-radius:6px;padding:4px 9px;cursor:pointer;font-size:12px"><i class="fas fa-arrow-left"></i></button>' +
         '<div style="font-size:13px;font-weight:700;color:#1a2744">' + survey.lsn + '</div>' +
         '</div>' +
         '<div class="ldc-section" style="margin-bottom:8px">' +
@@ -2880,7 +2892,7 @@ function renderStats(surveys) {
 function switchTab(name) {
     // Only block tab switching if actively drawing or divide is in progress on surveys tab
     // Do NOT block LDC, Pins, Stats access - only block leaving surveys mid-divide
-    if (divideActive && name !== 'surveys') {
+    if ((divideActive || divideCurrentLotId) && name !== 'surveys') {
         if (confirm('You are in the middle of a division. Cancel it and switch tabs?')) {
             const lotId = divideCurrentLotId;
             if (lotId) cancelInlineDivide(lotId);
