@@ -7,6 +7,14 @@ use App\Http\Controllers\LandSurveyController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\Admin\UserManagementController;
 use App\Http\Controllers\AccomplishmentReportController;
+use Illuminate\Support\Facades\DB;
+
+Route::get('/debug-lots', function() {
+    $lots = DB::table('survey_lots')
+        ->select('id','land_survey_id','lot_number','owner_name','area','is_divided','parent_lot_id')
+        ->orderBy('land_survey_id')->orderBy('lot_number')->limit(50)->get();
+    return response()->json($lots);
+});
 
 Route::get('/', function () { return redirect('/login'); });
 
