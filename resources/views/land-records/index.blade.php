@@ -1472,7 +1472,9 @@ function startEditShape(idx) {
         }).addTo(editShapeLayerGroup);
 
         m.on('mousedown touchstart', function(e) {
+            if (_vtxDragging) return;
             _vtxDragging  = m;
+            _vtxDidDrag   = false;
             _vtxOnDrag    = rebuildEditShapeDisplay;
             _vtxClampPoly = null;
             map.dragging.disable();
@@ -1523,7 +1525,7 @@ function rebuildEditShapeDisplay() {
             var _fired = false;
             mp.on('click', function(e) {
                 L.DomEvent.stop(e);
-                if (_fired) return;
+                if (_fired || _vtxDidDrag) return;
                 _fired = true;
                 var newPt = mp.getLatLng();
                 var newM  = L.circleMarker(newPt, {
@@ -1531,7 +1533,9 @@ function rebuildEditShapeDisplay() {
                     fillOpacity: 1, weight: 2.5, className: 'divide-vertex'
                 }).addTo(editShapeLayerGroup);
                 newM.on('mousedown touchstart', function(e2) {
+                    if (_vtxDragging) return;
                     _vtxDragging  = newM;
+                    _vtxDidDrag   = false;
                     _vtxOnDrag    = rebuildEditShapeDisplay;
                     _vtxClampPoly = null;
                     map.dragging.disable();
@@ -2464,9 +2468,11 @@ function _addReshapeVertex(pt) {
         fillOpacity: 1, weight: 2.5, className: 'divide-vertex'
     }).addTo(reshapeLayerGroup);
     m.on('mousedown touchstart', function(e) {
+        if (_vtxDragging) return;
         _vtxDragging  = m;
+        _vtxDidDrag   = false;
         _vtxOnDrag    = _rebuildReshapeDisplay;
-        _vtxClampPoly = null; // reshape has no boundary constraint
+        _vtxClampPoly = null;
         map.dragging.disable();
         L.DomEvent.stop(e);
     });
@@ -2514,7 +2520,7 @@ function _rebuildReshapeDisplay() {
             var _fired = false;
             mp.on('click', function(e) {
                 L.DomEvent.stop(e);
-                if (_fired) return;
+                if (_fired || _vtxDidDrag) return;
                 _fired = true;
                 var newM = _addReshapeVertex(mp.getLatLng());
                 // Move to correct position: splice after insertAfter
@@ -2705,15 +2711,22 @@ function splitIntoN(pts, n) {
 var _vtxDragging    = null;   // the marker currently being dragged
 var _vtxOnDrag      = null;   // its onDrag callback
 var _vtxClampPoly   = null;   // polygon to clamp to (null = no clamp)
+var _vtxDidDrag     = false;  // true if we actually moved during this drag (suppress click-after-drag)
 
 map.on('mousemove touchmove', function(e) {
     if (!_vtxDragging) return;
-    var pt = _vtxClampPoly ? clampToPolygon(e.latlng, _vtxClampPoly) : e.latlng;
+    _vtxDidDrag = true;
+    var pt = _vtxClampPoly && _vtxClampPoly.length ? clampToPolygon(e.latlng, _vtxClampPoly) : e.latlng;
     _vtxDragging.setLatLng(pt);
     if (_vtxOnDrag) _vtxOnDrag();
 });
 map.on('mouseup touchend', function() {
-    if (_vtxDragging) { _vtxDragging = null; _vtxOnDrag = null; _vtxClampPoly = null; map.dragging.enable(); }
+    if (_vtxDragging) {
+        _vtxDragging = null; _vtxOnDrag = null; _vtxClampPoly = null;
+        map.dragging.enable();
+        // Reset _vtxDidDrag after a tick so the click event (which fires after mouseup) can check it
+        setTimeout(function(){ _vtxDidDrag = false; }, 50);
+    }
 });
 
 // ── Vertex dragging ───────────────────────────────────────────
@@ -2722,12 +2735,16 @@ function makeDraggableVertex(latlng, color, markerArray, onDrag, clampPoly) {
         radius:8, color:'#fff', fillColor:color, fillOpacity:1, weight:2.5, className:'divide-vertex'
     }).addTo(map);
     marker.on('mousedown touchstart', function(e){
+        if (_vtxDragging) return; // already dragging another vertex
         _vtxDragging  = marker;
+        _vtxDidDrag   = false;
         _vtxOnDrag    = onDrag;
         _vtxClampPoly = clampPoly || divideOriginalLatlngs || null;
         map.dragging.disable();
         L.DomEvent.stop(e);
     });
+    // Stop click from bubbling to map/polygons underneath
+    marker.on('click', function(e){ L.DomEvent.stop(e); });
     marker.on('contextmenu', function(e){
         L.DomEvent.stop(e);
         var idx=markerArray.indexOf(marker);
@@ -2747,7 +2764,7 @@ function makeMidpointMarker(pt, color, markerArray, insertAfterIdx, onInsert) {
     var _fired = false;
     m.on('click', function(e) {
         L.DomEvent.stop(e);
-        if (_fired) return;
+        if (_fired || _vtxDidDrag) return;
         _fired = true;
         onInsert(m.getLatLng(), insertAfterIdx);
     });
@@ -3020,17 +3037,8 @@ function startDivideWithCount(lotId, count) {
         var layer = L.polygon(pts,{
             color:c, weight:i===1?2.5:1.5, fillColor:c,
             fillOpacity:i===0?0.1:(i===1?0.35:0.2),
-            dashArray:i===0?'4,3':null, interactive:true
+            dashArray:i===0?'4,3':null, interactive:false
         }).addTo(map);
-
-        // Click polygon → select for editing (stop propagation so underlying survey layer isn't triggered)
-        (function(idx){
-            layer.on('click', function(e){
-                L.DomEvent.stopPropagation(e);
-                L.DomEvent.preventDefault(e);
-                if (idx>0) selectDividePart(idx);
-            });
-        })(i);
 
         dividePartLayers[i]     = layer;
         dividePartVtxMarkers[i] = [];
