@@ -1759,6 +1759,10 @@ function renderSurveyOnMap(survey) {
     surveyLayers[survey.id] = { boundary: null, lots: {} };
     const allCoords = [];
 
+    // Build a set of lot IDs that have children — these are divided regardless of DB flag
+    const dividedIds = new Set();
+    (survey.lots || []).forEach(l => { if (l.parent_lot_id) dividedIds.add(l.parent_lot_id); });
+
     (survey.lots || []).forEach(lot => {
         // Handle both JSON string and already-parsed array (from different API responses)
         let polygons;
@@ -1772,8 +1776,9 @@ function renderSurveyOnMap(survey) {
         surveyLayers[survey.id].lots[lot.id] = [];
 
         // Divided parent lots are boundary-only records — not selectable plots on the map.
-        // Skip rendering them as interactive polygons; only their child lots appear.
-        if (lot.is_divided) return;
+        // A lot is divided if the DB flag says so OR if any sibling has parent_lot_id pointing here.
+        const isDivided = lot.is_divided || dividedIds.has(lot.id);
+        if (isDivided) return;
 
         polygons.forEach(poly => {
             if (!poly || poly.length < 3) return;
@@ -1829,6 +1834,11 @@ function openLotPopup(lot, layer) {
     // Find the survey this lot belongs to
     const survey = allSurveys.find(s => (s.lots||[]).some(l => l.id === lot.id));
     if (!survey) return;
+
+    // If this lot is a divided parent (has children), clicking it should do nothing —
+    // only the child lots are selectable. Computed dynamically as a fallback.
+    const hasChildren = (survey.lots||[]).some(l => l.parent_lot_id === lot.id);
+    if (lot.is_divided || hasChildren) return;
 
     // Highlight briefly
     layer.setStyle({ weight: 3, color: '#e65100', fillOpacity: 0.45 });
@@ -1999,7 +2009,8 @@ function selectLotDetail(lotId, surveyId) {
     // Divided parent lots are boundary records — not selectable as individual plots
     const checkSurvey = allSurveys.find(s => s.id === surveyId);
     const checkLot    = (checkSurvey ? checkSurvey.lots||[] : []).find(l => l.id === lotId);
-    if (checkLot && checkLot.is_divided) return;
+    const checkHasChildren = checkSurvey ? (checkSurvey.lots||[]).some(l => l.parent_lot_id === lotId) : false;
+    if (checkLot && (checkLot.is_divided || checkHasChildren)) return;
     if (currentLotId === lotId) {
         currentLotId = null;
         const panel = document.getElementById(`lot-detail-inline-${lotId}`);
@@ -2805,8 +2816,8 @@ function showSurveyDetail(survey, selectedLotId = null) {
         const indentStyle = indent ? 'margin-left:14px;border-left:3px solid #e0e0e0;padding-left:4px;' : '';
         const inlineContainer = isSelected ? '<div id="lot-detail-inline-' + lot.id + '"></div>' : '';
 
-        // Divided parent: show as non-clickable header
-        if (lot.is_divided) {
+        // Divided parent: show as non-clickable header (detected via DB flag OR having children)
+        if (lot.is_divided || childMap[lot.id]) {
             const children = childMap[lot.id] || [];
             const childRows = children.map(function(c) { return makeLotRow(c, true); }).join('');
             return '<div style="margin-bottom:4px">' +

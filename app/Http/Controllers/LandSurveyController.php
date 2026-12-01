@@ -384,9 +384,13 @@ class LandSurveyController extends Controller
         return response()->json($surveys->map(function ($survey) {
             $data = $survey->toArray();
             $data['attachment_count'] = $survey->attachments->count();
-            $data['lots'] = $survey->lots->map(function ($lot) {
+            // Compute is_divided dynamically: a lot is divided if any sibling has parent_lot_id pointing to it
+            $childParentIds = $survey->lots->pluck('parent_lot_id')->filter()->flip();
+            $data['lots'] = $survey->lots->map(function ($lot) use ($childParentIds) {
                 $lotData = $lot->toArray();
                 $lotData['attachment_count'] = $lot->attachments()->count();
+                // Override is_divided: true if this lot has any children OR the DB flag is set
+                $lotData['is_divided'] = $lot->is_divided || isset($childParentIds[$lot->id]);
                 return $lotData;
             });
             return $data;
