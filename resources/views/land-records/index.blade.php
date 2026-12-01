@@ -628,13 +628,13 @@
                             </div>
                         </div>
 
-                        <!-- Step 2: drawn lots list -->
+                        <!-- Step 2: drawn lots (land type only - owner assigned later via Edit) -->
                         <div class="draw-step" id="step2">
                             <div class="step-header">
                                 <div class="step-num">2</div>
-                                <div class="step-title">Assign owners to lots</div>
+                                <div class="step-title">Set land type for each lot</div>
                             </div>
-                            <div class="step-desc">Each drawn lot appears below. Enter the owner name.</div>
+                            <div class="step-desc">Owner assignment is done after saving via the Edit Lot feature.</div>
                             <div class="drawn-lots" id="drawnLotsList">
                                 <div style="font-size:11.5px;color:#bbb;text-align:center;padding:12px">No lots drawn yet</div>
                             </div>
@@ -735,6 +735,19 @@
                            oninput="filterProvinceList(this.value)" autocomplete="off">
                 </div>
 
+                <!-- Municipality / Barangay filters -->
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:8px 0">
+                    <select id="pinFilterMuni" class="form-input" style="font-size:11.5px;padding:6px 8px" onchange="applyPinFilters()">
+                        <option value="">All Municipalities</option>
+                    </select>
+                    <select id="pinFilterBrgy" class="form-input" style="font-size:11.5px;padding:6px 8px" onchange="applyPinFilters()">
+                        <option value="">All Barangays</option>
+                    </select>
+                </div>
+                <div style="text-align:right;margin-bottom:6px">
+                    <button onclick="clearPinFilters()" style="font-size:11px;padding:3px 10px;background:#f5f5f5;border:1px solid #ddd;border-radius:5px;cursor:pointer;color:#666">Clear Filters</button>
+                </div>
+
                 <div class="pins-add-hint" id="pinsTabHint" style="display:none"></div>
 
                 <!-- Province groups list -->
@@ -780,14 +793,13 @@
         </div>
         <input type="hidden" id="addPinType" value="barangay">
 
-        <!-- Step 1: Municipality (required first) -->
+        <!-- Municipality -->
         <div class="form-row">
             <label style="font-size:11px;font-weight:700;color:#555;display:block;margin-bottom:4px">
-                <span style="background:#1a2744;color:white;border-radius:50%;width:16px;height:16px;display:inline-flex;align-items:center;justify-content:center;font-size:9px;margin-right:4px">1</span>
                 Municipality / City <span style="color:#e53935">*</span>
             </label>
             <select id="addPinMunicipality" class="form-input" style="font-size:12.5px" onchange="onAddPinMunicipalityChange(this.value)">
-                <option value="">— Select Municipality first —</option>
+                <option value="">— Select Municipality —</option>
                 @foreach([
                     'Alaminos City','Dagupan City','San Carlos City','Urdaneta City',
                     'Agno','Aguilar','Alcala','Anda','Asingan','Balungao','Bani','Basista','Bautista',
@@ -801,36 +813,26 @@
                 <option value="{{ $m }}">{{ $m }}</option>
                 @endforeach
             </select>
-            <div id="addPinMuniPinCount" style="display:none;font-size:11px;color:#1a2744;background:#e8edf5;border-radius:5px;padding:4px 8px;margin-top:4px">
-                <i class="fas fa-map-pin"></i> <span id="addPinMuniPinCountText"></span>
-            </div>
             <div id="addPinAutoMuniHint" style="display:none;font-size:11px;color:#2e7d32;background:#e8f5e9;border-radius:5px;padding:4px 8px;margin-top:4px">
                 <i class="fas fa-magic"></i> <span></span>
             </div>
         </div>
 
-        <!-- Step 2: Barangay (populated after municipality, Barangay type only) -->
-        <div id="addPinBarangayRow" style="display:none">
-            <div class="form-row">
-                <label style="font-size:11px;font-weight:700;color:#555;display:block;margin-bottom:4px">
-                    <span style="background:#1a2744;color:white;border-radius:50%;width:16px;height:16px;display:inline-flex;align-items:center;justify-content:center;font-size:9px;margin-right:4px">2</span>
-                    Barangay <span style="color:#e53935">*</span>
-                </label>
-                <select id="addPinBarangay" class="form-input" style="font-size:12.5px" onchange="onAddPinBarangayChange(this.value)">
-                    <option value="">— Select Barangay —</option>
-                </select>
-            </div>
-            <!-- Custom name (shown when "Custom" is picked or type=Other) -->
-            <div id="addPinCustomRow" style="display:none" class="form-row">
-                <label style="font-size:11px;font-weight:700;color:#555;display:block;margin-bottom:4px" id="addPinCustomLabel">Custom Barangay Name <span style="color:#e53935">*</span></label>
-                <input type="text" id="addPinCustomName" class="form-input" placeholder="Type the barangay name" style="font-size:12.5px">
-            </div>
+        <!-- Barangay name — direct text input (no need to select existing) -->
+        <div id="addPinBarangayRow" class="form-row">
+            <label style="font-size:11px;font-weight:700;color:#555;display:block;margin-bottom:4px">
+                Barangay Name <span style="color:#e53935">*</span>
+            </label>
+            <input type="text" id="addPinBarangayName" class="form-input"
+                   placeholder="Type the barangay name" style="font-size:12.5px"
+                   autocomplete="off" oninput="suggestBarangays(this.value)">
+            <div id="addPinBrgySuggestions" style="display:none;border:1px solid #e0e0e0;border-radius:6px;background:white;max-height:140px;overflow-y:auto;margin-top:3px;box-shadow:0 2px 8px rgba(0,0,0,0.1)"></div>
+            <div style="font-size:10.5px;color:#aaa;margin-top:3px">Type a name. Existing barangays will be suggested — or enter a new one.</div>
         </div>
 
-        <!-- Other type: just a name field (shown immediately when Other is selected) -->
+        <!-- Other type: location name -->
         <div id="addPinOtherRow" style="display:none" class="form-row">
             <label style="font-size:11px;font-weight:700;color:#555;display:block;margin-bottom:4px">
-                <span style="background:#ff9800;color:white;border-radius:50%;width:16px;height:16px;display:inline-flex;align-items:center;justify-content:center;font-size:9px;margin-right:4px">2</span>
                 Location Name <span style="color:#e53935">*</span>
             </label>
             <input type="text" id="addPinOtherName" class="form-input" placeholder="e.g. DAR Office, Covered Court" style="font-size:12.5px">
@@ -1406,9 +1408,8 @@ function renderDrawnLotsList() {
     container.innerHTML = drawnPolygons.map((p, i) => `
         <div class="drawn-lot-row" id="drawn-row-${i}">
             <div class="drawn-lot-num">${p.lotNum}</div>
-            <input type="text" class="drawn-lot-input" id="drawn-owner-${i}"
-                   placeholder="Owner name" value="">
-            <select id="drawn-type-${i}" class="drawn-lot-input" style="width:110px;font-size:11px;padding:4px 5px">
+            <span style="font-size:11px;color:#888;flex:1">${Math.round(p.areaSqm).toLocaleString()} sqm</span>
+            <select id="drawn-type-${i}" class="drawn-lot-input" style="width:120px;font-size:11px;padding:4px 5px" title="Land type">
                 <option value="agricultural">Agricultural</option>
                 <option value="residential">Residential</option>
                 <option value="commercial">Commercial</option>
@@ -1416,7 +1417,6 @@ function renderDrawnLotsList() {
                 <option value="government">Government</option>
                 <option value="other">Other</option>
             </select>
-            <span class="drawn-lot-area">${Math.round(p.areaSqm).toLocaleString()} sqm</span>
             <button class="drawn-lot-del" onclick="removeDrawnLot(${i})" title="Remove"><i class="fas fa-times"></i></button>
         </div>
     `).join('');
@@ -1520,13 +1520,12 @@ async function saveLSNDraw() {
     if (!municipality) { showAlert('error', 'Please select a municipality/city.'); return; }
     if (drawnPolygons.length === 0) { showAlert('error', 'Draw at least one lot on the map.'); return; }
 
-    // Build lots array
+    // Build lots array — owner assigned later via Edit, use original_owner as default
     const lots = drawnPolygons.map((p, i) => {
-        const ownerName = document.getElementById(`drawn-owner-${i}`)?.value.trim() || owner;
-        const landType  = document.getElementById(`drawn-type-${i}`)?.value || 'agricultural';
+        const landType = document.getElementById(`drawn-type-${i}`)?.value || 'agricultural';
         return {
             lot_number: p.lotNum,
-            owner_name: ownerName,
+            owner_name: owner, // use survey owner as default; can be edited per-lot later
             land_type:  landType,
             area:       Math.round(p.areaSqm * 100) / 100,
             polygon:    p.latlngs.map(ll => [ll.lat, ll.lng]),
@@ -2564,6 +2563,19 @@ async function loadSurveys() {
         allSurveys.forEach(s => renderSurveyOnMap(s));
         renderSurveyList(allSurveys);
         renderStats(allSurveys);
+        // Restore selected lot detail if one was open before reload
+        if (currentLotId && currentLotSurvey) {
+            const restoredSurvey = allSurveys.find(s => s.id === currentLotSurvey.id);
+            if (restoredSurvey) {
+                const restoredLotId = currentLotId;
+                currentLotId = null; // reset so selectLotDetail doesn't toggle off
+                currentLotSurvey = null;
+                setTimeout(function() {
+                    showSurveyDetail(restoredSurvey, restoredLotId);
+                    selectLotDetail(restoredLotId, restoredSurvey.id);
+                }, 50);
+            }
+        }
     } catch(e) { console.error('Load surveys failed:', e.message); }
 }
 
@@ -2720,16 +2732,22 @@ function renderStats(surveys) {
 }
 
 function switchTab(name) {
+    // Only block tab switching if actively drawing or divide is in progress on surveys tab
+    // Do NOT block LDC, Pins, Stats access - only block leaving surveys mid-divide
     if (divideActive && name !== 'surveys') {
-        showAlert('error', 'Finish or cancel the divide before switching tabs.');
-        return;
+        if (confirm('You are in the middle of a division. Cancel it and switch tabs?')) {
+            const lotId = divideCurrentLotId;
+            if (lotId) cancelInlineDivide(lotId);
+        } else {
+            return;
+        }
     }
     ['ldc','surveys','pins','stats'].forEach((n,i) => {
         document.querySelectorAll('.tab-btn')[i].classList.toggle('active', n===name);
     });
     document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
     document.getElementById(`tab-${name}`).classList.add('active');
-    if (name === 'pins') renderProvinceList();
+    if (name === 'pins') { renderProvinceList(); loadProvinceFilters(); }
 }
 
 function showAlert(type, msg) {
@@ -3101,9 +3119,9 @@ let divideLayerB    = null;
 let dividePreviewLG = L.layerGroup().addTo(map);
 
 // Old openDivideLotModal / closeDivideLotModal / startDivideDrawA/B / saveDivideLot
-// are REMOVED � replaced by startInlineDivide() in the inline lot detail panel.
+// are REMOVED � replaced by startInlineDivide() in the inline lot detail panel.
 function openDivideLotModal(lotId) { startInlineDivide(lotId); }
-function closeDivideLotModal()    { /* no-op � inline divide uses cancelInlineDivide */ }
+function closeDivideLotModal()    { /* no-op � inline divide uses cancelInlineDivide */ }
 
 
 // ══════════════════════════════════════════════════════════════
@@ -3389,55 +3407,47 @@ function onPinTypeChange(type) {
     document.getElementById('addPinType').value = type;
     const isBarangay = (type === 'barangay');
 
-    // Update label visual state
     const brgyLbl  = document.getElementById('addPinTypeBarangayLabel');
     const otherLbl = document.getElementById('addPinTypeOtherLabel');
-    brgyLbl.style.borderColor  = isBarangay ? '#e53935' : '#ddd';
-    brgyLbl.style.background   = isBarangay ? '#ffeaea' : '#f5f5f5';
-    brgyLbl.style.color        = isBarangay ? '#c62828' : '#888';
-    otherLbl.style.borderColor = !isBarangay ? '#ff9800' : '#ddd';
-    otherLbl.style.background  = !isBarangay ? '#fff3e0' : '#f5f5f5';
-    otherLbl.style.color       = !isBarangay ? '#e65100' : '#888';
+    if (brgyLbl) {
+        brgyLbl.style.borderColor  = isBarangay ? '#e53935' : '#ddd';
+        brgyLbl.style.background   = isBarangay ? '#ffeaea' : '#f5f5f5';
+        brgyLbl.style.color        = isBarangay ? '#c62828' : '#888';
+    }
+    if (otherLbl) {
+        otherLbl.style.borderColor = !isBarangay ? '#ff9800' : '#ddd';
+        otherLbl.style.background  = !isBarangay ? '#fff3e0' : '#f5f5f5';
+        otherLbl.style.color       = !isBarangay ? '#e65100' : '#888';
+    }
 
     const savePinBtn = document.getElementById('savePinBtn');
-    savePinBtn.style.background = isBarangay ? '#e53935' : '#ff9800';
+    if (savePinBtn) savePinBtn.style.background = isBarangay ? '#e53935' : '#ff9800';
 
-    // Show/hide rows based on type
-    const muniVal = document.getElementById('addPinMunicipality').value;
-    document.getElementById('addPinOtherRow').style.display   = isBarangay ? 'none' : 'block';
-    // Barangay row only shown if municipality is already selected
-    document.getElementById('addPinBarangayRow').style.display =
-        (isBarangay && muniVal) ? 'block' : 'none';
+    const brgyRow  = document.getElementById('addPinBarangayRow');
+    const otherRow = document.getElementById('addPinOtherRow');
+    if (brgyRow)  brgyRow.style.display  = isBarangay ? 'block' : 'none';
+    if (otherRow) otherRow.style.display = isBarangay ? 'none'  : 'block';
 }
 
 // ── Municipality selected in Add Pin modal ───────────────────
 function onAddPinMunicipalityChange(muni) {
-    const pinType    = document.getElementById('addPinType').value;
+    // Auto-detect hint
+    const hint = document.getElementById('addPinAutoMuniHint');
+    if (hint) hint.style.display = 'none';
+
+    // Clear barangay suggestion box
+    const box = document.getElementById('addPinBrgySuggestions');
+    if (box) box.style.display = 'none';
+    const inp = document.getElementById('addPinBarangayName');
+    if (inp) inp.value = '';
+
+    // Show/hide rows based on pin type
+    const pinType    = document.getElementById('addPinType')?.value || 'barangay';
     const isBarangay = (pinType === 'barangay');
-    const brgyRow    = document.getElementById('addPinBarangayRow');
-    const countDiv   = document.getElementById('addPinMuniPinCount');
-    const countText  = document.getElementById('addPinMuniPinCountText');
-
-    // Count existing custom pins for this municipality
-    if (muni) {
-        const existing = loadCustomPins().filter(p => p.municipality === muni);
-        countDiv.style.display = 'block';
-        const plural = existing.length === 1 ? 'pin' : 'pins';
-        countText.textContent = `${existing.length} existing ${plural} in ${muni}`;
-    } else {
-        countDiv.style.display = 'none';
-    }
-
-    // Populate barangay dropdown
-    if (isBarangay && muni) {
-        populateAddPinBarangaySelect(muni);
-        brgyRow.style.display = 'block';
-    } else {
-        brgyRow.style.display = 'none';
-    }
-    // Reset custom name
-    document.getElementById('addPinCustomName').value = '';
-    document.getElementById('addPinCustomRow').style.display = 'none';
+    const brgyRow  = document.getElementById('addPinBarangayRow');
+    const otherRow = document.getElementById('addPinOtherRow');
+    if (brgyRow)  brgyRow.style.display  = isBarangay ? 'block' : 'none';
+    if (otherRow) otherRow.style.display = isBarangay ? 'none'  : 'block';
 }
 
 // ── Populate barangay select from locationData ───────────────
@@ -3493,11 +3503,13 @@ function onAddPinBarangayChange(val) {
 // DB pins cache — refreshed when initCustomPins runs
 let cachedDbPins = [];
 
-function buildProvinceData(query = '') {
+function buildProvinceData(query = '', muniFilter = '', brgyFilter = '') {
     const q = query.trim().toLowerCase();
+    const mf = muniFilter.trim().toLowerCase();
+    const bf = brgyFilter.trim().toLowerCase();
 
     // Gather all items: built-in municipalities + DB pins + legacy localStorage pins
-    const localPins  = loadCustomPins().filter(p => !p.id.startsWith('db_')); // exclude DB pins already in cache
+    const localPins  = loadCustomPins().filter(p => !p.id.startsWith('db_'));
     const allItems    = [];
 
     // Built-in Pangasinan municipalities
@@ -3529,14 +3541,13 @@ function buildProvinceData(query = '') {
         });
     });
 
-    // Filter
-    const filtered = q
-        ? allItems.filter(i =>
-            i.name.toLowerCase().includes(q) ||
-            (i.municipality || '').toLowerCase().includes(q) ||
-            (i.province || '').toLowerCase().includes(q)
-          )
-        : allItems;
+    // Filter — apply text query AND municipality/barangay filters
+    const filtered = allItems.filter(function(i) {
+        const matchQ  = !q  || i.name.toLowerCase().includes(q) || (i.municipality||'').toLowerCase().includes(q);
+        const matchMF = !mf || (i.municipality||'').toLowerCase() === mf || i.name.toLowerCase() === mf;
+        const matchBF = !bf || i.name.toLowerCase() === bf;
+        return matchQ && matchMF && matchBF;
+    });
 
     // Group by province
     const groups = {};
@@ -3555,11 +3566,14 @@ function buildProvinceData(query = '') {
     return groups;
 }
 
-function renderProvinceList(query = '') {
+function renderProvinceList(query = '', muniFilter = '', brgyFilter = '') {
     const container = document.getElementById('provinceGroupList');
     if (!container) return;
 
-    const groups = buildProvinceData(query);
+    // Sync filter dropdowns if called without filter args
+    if (!muniFilter) muniFilter = document.getElementById('pinFilterMuni')?.value || '';
+    if (!brgyFilter) brgyFilter = document.getElementById('pinFilterBrgy')?.value || '';
+    const groups = buildProvinceData(query, muniFilter, brgyFilter);
     const provinceNames = Object.keys(groups).sort();
 
     if (provinceNames.length === 0) {
@@ -3600,7 +3614,9 @@ function renderProvinceList(query = '') {
 }
 
 function filterProvinceList(query) {
-    renderProvinceList(query);
+    const muni = document.getElementById('pinFilterMuni')?.value || '';
+    const brgy = document.getElementById('pinFilterBrgy')?.value || '';
+    renderProvinceList(query, muni, brgy);
 }
 
 function toggleProvinceGroup(headerEl) {
@@ -3663,20 +3679,27 @@ map.on('click', function(e) {
         onAddPinMunicipalityChange(nearestMuni.name);
         const hint = document.getElementById('addPinAutoMuniHint');
         hint.querySelector('span').textContent =
-            `Auto-detected: ${nearestMuni.name} (${(nearestMuni.dist * 111.32).toFixed(1)} km)`;
+            'Auto-detected: ' + nearestMuni.name + ' (' + (nearestMuni.dist * 111.32).toFixed(1) + ' km)';
         hint.style.display = 'block';
     } else {
         muniSel.value = '';
         document.getElementById('addPinAutoMuniHint').style.display = 'none';
-        document.getElementById('addPinMuniPinCount').style.display = 'none';
-        document.getElementById('addPinBarangayRow').style.display  = 'none';
     }
 
-    // Reset other fields
-    document.getElementById('addPinCustomName').value = '';
-    document.getElementById('addPinOtherName').value  = '';
+    // Reset name fields
+    const brgyInp = document.getElementById('addPinBarangayName');
+    if (brgyInp) brgyInp.value = '';
+    const otherInp = document.getElementById('addPinOtherName');
+    if (otherInp) otherInp.value = '';
+    const sugBox = document.getElementById('addPinBrgySuggestions');
+    if (sugBox) sugBox.style.display = 'none';
 
     document.getElementById('addPinOverlay').classList.add('show');
+    // Focus the barangay name field for fast entry
+    setTimeout(function() {
+        const inp = document.getElementById('addPinBarangayName');
+        if (inp) inp.focus();
+    }, 150);
     togglePinMode(); // exit pin mode cursor
 });
 
@@ -3699,19 +3722,13 @@ async function saveAddPin() {
 
     let name = '';
     if (isBarangay) {
-        const selVal    = document.getElementById('addPinBarangay').value;
-        const customVal = document.getElementById('addPinCustomName').value.trim();
-        if (selVal === '__custom__' || selVal === '') {
-            name = customVal;
-        } else {
-            name = customVal || selVal;
-        }
+        name = (document.getElementById('addPinBarangayName')?.value || '').trim();
     } else {
-        name = document.getElementById('addPinOtherName').value.trim();
+        name = (document.getElementById('addPinOtherName')?.value || '').trim();
     }
 
     if (!name) {
-        alert(isBarangay ? 'Please select a barangay or type a custom name.' : 'Please enter a location name.');
+        showAlert('error', isBarangay ? 'Please enter the barangay name.' : 'Please enter a location name.');
         return;
     }
     if (!pendingPinLatLng) return;
@@ -3726,6 +3743,9 @@ async function saveAddPin() {
         lng:          pendingPinLatLng.lng,
     };
 
+    const btn = document.getElementById('savePinBtn');
+    if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving…'; }
+
     try {
         const res = await apiFetch('/api/pins', 'POST', pinData);
         if (res.success) {
@@ -3739,15 +3759,112 @@ async function saveAddPin() {
                 lat:          parseFloat(res.pin.lat),
                 lng:          parseFloat(res.pin.lng),
             };
+            cachedDbPins.push(dbPin);
             addCustomPinToMap(dbPin);
             cancelAddPin();
             renderProvinceList(document.getElementById('provinceSearch')?.value || '');
-            showAlert('success', `${isBarangay ? 'Barangay' : 'Pin'} "${name}" saved to ${muni}.`);
+            loadProvinceFilters();
+            showAlert('success', (isBarangay ? 'Barangay' : 'Pin') + ' "' + name + '" saved to ' + muni + '.');
             switchTab('pins');
+        } else {
+            showAlert('error', res.message || 'Failed to save pin.');
         }
     } catch(e) {
         showAlert('error', 'Failed to save pin: ' + e.message);
+    } finally {
+        if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fas fa-map-pin"></i> Save Pin'; }
     }
+}
+
+// ── Suggest barangays as user types ──────────────────────────
+function suggestBarangays(query) {
+    const box  = document.getElementById('addPinBrgySuggestions');
+    if (!box) return;
+    if (!query || query.length < 2) { box.style.display = 'none'; return; }
+
+    const muni = document.getElementById('addPinMunicipality').value;
+    const q    = query.toLowerCase();
+
+    // Combine hardcoded + DB barangays
+    const hardcoded = window.locationData?.Pangasinan?.[muni] || [];
+    const dbBrgys   = cachedDbPins.filter(p => p.pinType === 'barangay' && (!muni || p.municipality === muni)).map(p => p.name);
+    const all       = [...new Set([...hardcoded.filter(b => b !== '— Custom —'), ...dbBrgys])];
+    const matches   = all.filter(b => b.toLowerCase().includes(q));
+
+    if (matches.length === 0) { box.style.display = 'none'; return; }
+
+    box.style.display = 'block';
+    box.innerHTML = matches.slice(0, 8).map(function(b) {
+        return '<div onclick="selectBrgySuggestion(\'' + escJs(b) + '\')" ' +
+            'style="padding:7px 12px;cursor:pointer;font-size:12.5px;border-bottom:1px solid #f5f5f5" ' +
+            'onmouseover="this.style.background=\'#f0f4ff\'" onmouseout="this.style.background=\'white\'">' +
+            b + '</div>';
+    }).join('');
+}
+
+function selectBrgySuggestion(name) {
+    const inp = document.getElementById('addPinBarangayName');
+    if (inp) inp.value = name;
+    const box = document.getElementById('addPinBrgySuggestions');
+    if (box) box.style.display = 'none';
+}
+
+// ── Load municipality/barangay filters for Pins tab ──────────
+function loadProvinceFilters() {
+    const muniSel = document.getElementById('pinFilterMuni');
+    const brgySel = document.getElementById('pinFilterBrgy');
+    if (!muniSel) return;
+
+    // Build unique municipality list from built-in + DB pins
+    const munis = new Set();
+    pangasinanMunis.forEach(m => munis.add(m.name));
+    cachedDbPins.forEach(p => { if (p.municipality) munis.add(p.municipality); });
+
+    const prevMuni = muniSel.value;
+    muniSel.innerHTML = '<option value="">All Municipalities</option>';
+    Array.from(munis).sort().forEach(function(m) {
+        const o = document.createElement('option');
+        o.value = m; o.textContent = m;
+        if (m === prevMuni) o.selected = true;
+        muniSel.appendChild(o);
+    });
+
+    updateBrgyFilter(muniSel.value);
+}
+
+function updateBrgyFilter(muni) {
+    const brgySel = document.getElementById('pinFilterBrgy');
+    if (!brgySel) return;
+    brgySel.innerHTML = '<option value="">All Barangays</option>';
+    if (!muni) return;
+
+    const brgys = new Set();
+    (window.locationData?.Pangasinan?.[muni] || []).filter(b => b !== '— Custom —').forEach(b => brgys.add(b));
+    cachedDbPins.filter(p => p.municipality === muni && p.pinType === 'barangay').forEach(p => brgys.add(p.name));
+
+    Array.from(brgys).sort().forEach(function(b) {
+        const o = document.createElement('option');
+        o.value = b; o.textContent = b;
+        brgySel.appendChild(o);
+    });
+}
+
+function applyPinFilters() {
+    const muni = document.getElementById('pinFilterMuni')?.value || '';
+    const brgy = document.getElementById('pinFilterBrgy')?.value || '';
+    const q    = document.getElementById('provinceSearch')?.value || '';
+    updateBrgyFilter(muni);
+    renderProvinceList(q, muni, brgy);
+}
+
+function clearPinFilters() {
+    const muniSel = document.getElementById('pinFilterMuni');
+    const brgySel = document.getElementById('pinFilterBrgy');
+    const search  = document.getElementById('provinceSearch');
+    if (muniSel) muniSel.value = '';
+    if (brgySel) brgySel.innerHTML = '<option value="">All Barangays</option>';
+    if (search)  search.value = '';
+    renderProvinceList('', '', '');
 }
 
 // ── Edit attachment remark ────────────────────────────────────
