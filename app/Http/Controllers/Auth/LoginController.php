@@ -28,7 +28,7 @@ class LoginController extends Controller
 
             // DAR monitoring heads remain in DarLand monitoring.
             if (strtolower($user->role) === 'monitoring') {
-                return redirect()->route('monitoring.overview');
+                return app(\App\Http\Controllers\MonitoringController::class)->overview();
             }
 
             // FMS roles → signed redirect to File Management System.
@@ -66,13 +66,14 @@ class LoginController extends Controller
                 );
             }
 
-            // GIS users (admin, user) → GIS dashboard
-            return redirect('/dashboard');
+            // GIS users (admin, user) render the GIS dashboard directly.
+            return app(\App\Http\Controllers\DashboardController::class)->dashboard();
         }
 
-        return back()
-            ->withInput($request->only('email'))
-            ->withErrors(['email' => 'Invalid credentials. Please check your email and password.']);
+        return response(view('auth.login')->withErrors([
+            'email' => 'Invalid credentials. Please check your email and password.',
+        ])->with('email', $request->email))
+            ->header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
     }
 
     public function logout(Request $request)

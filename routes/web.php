@@ -8,7 +8,7 @@ use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\Admin\UserManagementController;
 use App\Http\Controllers\AccomplishmentReportController;
 
-Route::get('/', function () { return redirect('/login'); });
+Route::get('/', [\App\Http\Controllers\Auth\LoginController::class, 'showLoginForm'])->name('home.login');
 
 // Debug route for Render
 Route::get('/debug', function () {
