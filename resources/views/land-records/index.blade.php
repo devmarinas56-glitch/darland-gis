@@ -1113,17 +1113,18 @@ function filterMuni(query) {
     const q = query.trim().toLowerCase();
     if (!q) { dd.classList.remove('show'); return; }
 
-    // Combine built-in municipalities + custom barangay pins
-    const customPins = loadCustomPins();
+    // Combine built-in municipalities + custom barangay pins (DB + localStorage)
+    const customPins = [...cachedDbPins, ...loadCustomPins().filter(p => !p.id || !String(p.id).startsWith('db_'))];
     const customItems = customPins.map(p => ({
         name: p.name + (p.municipality ? ' (' + p.municipality + ')' : ''),
         realName: p.name,
         lat:  p.lat,
         lng:  p.lng,
         type: 'Barangay',
+        municipality: p.municipality || '',
     }));
     const allSearchable = [
-        ...pangasinanMunis.map(m => ({ name: m.name, realName: m.name, lat: m.lat, lng: m.lng, type: m.type })),
+        ...pangasinanMunis.map(m => ({ name: m.name, realName: m.name, lat: m.lat, lng: m.lng, type: m.type, municipality: m.name })),
         ...customItems,
     ];
 
@@ -1152,12 +1153,20 @@ function showMuniDropdown() {
 }
 
 function flyToMuni(name, pinType) {
-    // First check custom pins
+    // First check custom pins (DB + localStorage)
     if (pinType === 'custom') {
         const cm = customPinMarkers.find(x => x.name === name);
         if (cm) {
             map.flyTo([cm.lat, cm.lng], 17, {duration: 1.2});
             setTimeout(() => cm.marker.openPopup(), 1200);
+            document.getElementById('muniSearch').value = name;
+            document.getElementById('muniDropdown').classList.remove('show');
+            return;
+        }
+        // Fallback: check cachedDbPins directly
+        const dbPin = cachedDbPins.find(x => x.name === name);
+        if (dbPin) {
+            map.flyTo([dbPin.lat, dbPin.lng], 17, {duration: 1.2});
             document.getElementById('muniSearch').value = name;
             document.getElementById('muniDropdown').classList.remove('show');
             return;

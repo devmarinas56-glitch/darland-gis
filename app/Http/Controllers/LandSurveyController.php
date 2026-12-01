@@ -629,7 +629,33 @@ class LandSurveyController extends Controller
             $query->where('name', 'ilike', '%' . $request->search . '%');
         }
         $barangays = $query->orderBy('municipality')->orderBy('name')->get();
-        return response()->json(['barangays' => $barangays]);
+
+        // Also include barangay-type location pins so pinned barangays appear in dropdowns
+        $pinsQuery = \App\Models\LocationPin::where('pin_type', 'barangay');
+        if ($request->municipality) {
+            $pinsQuery->where('municipality', $request->municipality);
+        }
+        if ($request->search) {
+            $pinsQuery->where('name', 'ilike', '%' . $request->search . '%');
+        }
+        $pins = $pinsQuery->orderBy('municipality')->orderBy('name')->get();
+
+        // Merge, deduplicating by name+municipality
+        $seen = $barangays->map(fn($b) => $b->municipality . '|' . $b->name)->flip();
+        $extra = $pins->filter(fn($p) => !isset($seen[$p->municipality . '|' . $p->name]))
+            ->map(fn($p) => [
+                'id'           => 'pin_' . $p->id,
+                'name'         => $p->name,
+                'municipality' => $p->municipality,
+                'province'     => $p->province ?? 'Pangasinan',
+                'lat'          => $p->lat,
+                'lng'          => $p->lng,
+            ])->values();
+
+        $combined = $barangays->toArray();
+        foreach ($extra as $e) { $combined[] = $e; }
+
+        return response()->json(['barangays' => $combined]);
     }
 
     public function storeBarangay(Request $request)
