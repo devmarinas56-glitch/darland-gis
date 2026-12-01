@@ -1773,8 +1773,16 @@ function renderSurveyOnMap(survey) {
 
         polygons.forEach(poly => {
             if (!poly || poly.length < 3) return; // skip invalid polygons
+            // Divided lots use an orange dashed border; sub-lots use purple; normal = blue
+            const isDivided  = lot.is_divided;
+            const isSubLot   = !!lot.parent_lot_id;
+            const fillColor  = isDivided ? '#e65100' : (isSubLot ? '#7b1fa2' : '#3a5a9a');
+            const borderColor= isDivided ? '#e65100' : (isSubLot ? '#7b1fa2' : '#1a2744');
+            const dashArray  = isDivided ? '5,4' : null;
+            const fillOp     = isDivided ? 0.12 : 0.3;
             const layer = L.polygon(poly, {
-                color: '#1a2744', fillColor: '#3a5a9a', fillOpacity: 0.3, weight: 1.5
+                color: borderColor, fillColor: fillColor, fillOpacity: fillOp,
+                weight: 1.5, dashArray: dashArray
             }).addTo(map);
             // Capture lot in closure properly
             (function(capturedLot, capturedLayer) {
@@ -2046,11 +2054,20 @@ function showLotDetailPanel(lot, container) {
     const notesRow = lot.notes
         ? '<div class="lot-detail-row"><span class="lot-detail-label">Notes</span><span class="lot-detail-val" style="font-size:11.5px;font-style:italic">' + lot.notes + '</span></div>'
         : '';
+
+    // Divided / sub-lot status row
+    let statusRow = '';
+    if (lot.is_divided) {
+        statusRow = '<div class="lot-detail-row"><span class="lot-detail-label">Status</span><span class="lot-detail-val"><span style="padding:2px 8px;border-radius:6px;font-size:11px;font-weight:600;background:#fff3e0;color:#e65100;border:1px solid #ffcc80"><i class="fas fa-cut" style="margin-right:3px"></i>Already Divided</span> <span style="font-size:10.5px;color:#aaa">— area is now this sub-plot only</span></span></div>';
+    } else if (lot.parent_lot_id) {
+        statusRow = '<div class="lot-detail-row"><span class="lot-detail-label">Status</span><span class="lot-detail-val"><span style="padding:2px 8px;border-radius:6px;font-size:11px;font-weight:600;background:#f3e5f5;color:#7b1fa2;border:1px solid #ce93d8"><i class="fas fa-sitemap" style="margin-right:3px"></i>Sub-lot</span> <span style="font-size:10.5px;color:#aaa">— created from division</span></span></div>';
+    }
+
     const actionBar = isAdmin
         ? '<div class="lot-action-bar" style="margin-top:10px">' +
           '<button class="lot-action-btn lat-edit"   onclick="showLotEditForm(' + lot.id + ')"><i class="fas fa-pencil-alt"></i> Edit</button>' +
           '<button class="lot-action-btn lat-attach" onclick="showLotAttachPanel(' + lot.id + ')"><i class="fas fa-paperclip"></i> Attach</button>' +
-          '<button class="lot-action-btn lat-divide" onclick="startInlineDivide(' + lot.id + ')"><i class="fas fa-cut"></i> Divide</button>' +
+          '<button class="lot-action-btn lat-divide" onclick="startInlineDivide(' + lot.id + ')" title="' + (lot.is_divided ? 'Re-divide this sub-plot' : 'Divide this lot') + '"><i class="fas fa-cut"></i> ' + (lot.is_divided ? 'Re-divide' : 'Divide') + '</button>' +
           '</div>'
         : '';
 
@@ -2063,6 +2080,7 @@ function showLotDetailPanel(lot, container) {
         '<div class="lot-detail-row"><span class="lot-detail-label">Owner</span><span class="lot-detail-val">' + lot.owner_name + '</span></div>' +
         '<div class="lot-detail-row"><span class="lot-detail-label">Area</span><span class="lot-detail-val">' + Number(lot.area).toLocaleString() + ' sqm \u00b7 ' + areaHa + ' ha</span></div>' +
         '<div class="lot-detail-row"><span class="lot-detail-label">Land Type</span><span class="lot-detail-val"><span style="padding:2px 8px;border-radius:6px;font-size:11px;font-weight:600;background:' + (ltBg[lt]||'#f5f5f5') + ';color:' + (ltColor[lt]||'#555') + '">' + ltLabel + '</span></span></div>' +
+        statusRow +
         notesRow +
         '<div class="lot-detail-row"><span class="lot-detail-label">Attachments</span><span class="lot-detail-val">' + attTxt + '</span></div>' +
         actionBar +
@@ -2484,6 +2502,11 @@ function startInlineDivide(lotId) {
         return;
     }
 
+    // If already divided, show a notice but still allow re-dividing the current sub-polygon
+    var alreadyDividedNotice = lot.is_divided
+        ? '<div style="padding:7px 10px;background:#fff3e0;border:1px solid #ffcc80;border-radius:7px;font-size:11.5px;color:#e65100;margin-bottom:10px"><i class="fas fa-info-circle" style="margin-right:5px"></i>This plot was already divided. You are re-dividing its current boundary (<strong>' + Math.round(lot.area).toLocaleString() + ' sqm</strong>). The result will replace this plot.</div>'
+        : '';
+
     divideOriginalLatlngs = polygons[0].map(function(c){
         return Array.isArray(c)?L.latLng(c[0],c[1]):L.latLng(c.lat,c.lng);
     });
@@ -2494,6 +2517,7 @@ function startInlineDivide(lotId) {
     sub.innerHTML =
         '<div class="divide-panel">'+
         '<div class="divide-panel-title"><i class="fas fa-cut" style="margin-right:6px"></i>Divide Plot</div>'+
+        alreadyDividedNotice +
         '<p style="font-size:12px;color:#555;margin-bottom:12px">How many parts do you want to divide this lot into?</p>'+
         '<div style="display:flex;align-items:center;gap:10px;margin-bottom:6px">'+
         '<label style="font-size:12px;font-weight:600;color:#333;white-space:nowrap">Number of parts:</label>'+
@@ -2768,6 +2792,12 @@ function showSurveyDetail(survey, selectedLotId = null) {
         const attBadge = lot.attachment_count > 0
             ? '<span style="font-size:9.5px;background:#e8edf5;color:#1a2744;border-radius:8px;padding:2px 6px"><i class="fas fa-paperclip"></i> ' + lot.attachment_count + '</span>'
             : '';
+        const dividedBadge = lot.is_divided
+            ? '<span style="font-size:9px;background:#fff3e0;color:#e65100;border-radius:8px;padding:2px 6px;border:1px solid #ffcc80"><i class="fas fa-cut"></i> divided</span>'
+            : '';
+        const childBadge = lot.parent_lot_id
+            ? '<span style="font-size:9px;background:#f3e5f5;color:#7b1fa2;border-radius:8px;padding:2px 6px;border:1px solid #ce93d8"><i class="fas fa-sitemap"></i> sub-lot</span>'
+            : '';
         const selStyle = isSelected ? 'border:2px solid #1a2744;background:#f0f4ff;border-radius:8px;' : '';
         const inlineContainer = isSelected ? '<div id="lot-detail-inline-' + lot.id + '"></div>' : '';
         return '<div class="lot-list-item" id="lot-row-' + lot.id + '" onclick="selectLotDetail(' + lot.id + ',' + survey.id + ')" style="cursor:pointer;' + selStyle + '">' +
@@ -2778,7 +2808,8 @@ function showSurveyDetail(survey, selectedLotId = null) {
             '<div class="lot-list-owner">' + lot.owner_name + '</div>' +
             '<div style="font-size:10.5px;color:#aaa">' + Number(lot.area).toLocaleString() + ' sqm \u00b7 ' + areaHa + ' ha' + ltTag + '</div>' +
             '</div></div>' +
-            '<div style="display:flex;gap:4px;flex-shrink:0;align-items:center">' + attBadge +
+            '<div style="display:flex;gap:4px;flex-shrink:0;align-items:center;flex-wrap:wrap;justify-content:flex-end">' +
+            dividedBadge + childBadge + attBadge +
             '<i class="fas fa-chevron-right" style="font-size:10px;color:#ccc"></i>' +
             '</div></div></div>' + inlineContainer;
     }).join('');

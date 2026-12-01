@@ -260,7 +260,8 @@ class LandSurveyController extends Controller
             ];
         }
 
-        // Part A (index 0) = update the original lot
+        // Part A (index 0) = update the original lot in-place (its polygon becomes the divided slice)
+        // Mark the original lot as divided so the UI knows its area is now fixed to this slice
         $partA = $parts[0];
         $areaA = isset($partA['area']) && $partA['area'] > 0
             ? round(floatval($partA['area']), 2)
@@ -270,9 +271,10 @@ class LandSurveyController extends Controller
             'polygons'   => json_encode([$partA['polygon']]),
             'area'       => $areaA,
             'owner_name' => $partA['owner'],
+            'is_divided' => true,
         ]);
 
-        // Parts B, C, D... = create new lots
+        // Parts B, C, D... = create new child lots, linked back to the original
         $nextNum = ($survey->lots()->max('lot_number') ?? 0) + 1;
         foreach (array_slice($parts, 1) as $part) {
             $area = isset($part['area']) && $part['area'] > 0
@@ -286,6 +288,8 @@ class LandSurveyController extends Controller
                 'land_type'      => $lot->land_type ?? 'agricultural',
                 'area'           => $area,
                 'polygons'       => json_encode([$part['polygon']]),
+                'parent_lot_id'  => $lot->id,
+                'is_divided'     => false,
             ]);
         }
 

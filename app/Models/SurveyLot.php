@@ -9,6 +9,7 @@ class SurveyLot extends Model
     protected $fillable = [
         'land_survey_id', 'lot_number', 'owner_name',
         'area', 'land_type', 'polygons', 'notes',
+        'is_divided', 'parent_lot_id',
     ];
 
     public function survey()
