@@ -89,6 +89,7 @@
         .divide-half-label { font-size:11px; font-weight:700; color:#555; margin-bottom:4px; }
         /* Vertex marker cursor */
         .divide-vertex { cursor: move !important; }
+        .leaflet-interactive.divide-vertex[class*="midpoint"] { cursor: copy !important; }
         .drawn-lot-row { background: #f9fafb; border: 1px solid #e8edf5; border-radius: 7px; padding: 8px 10px; display: flex; align-items: center; gap: 8px; }
         .drawn-lot-num { width: 26px; height: 26px; background: #1a2744; color: white; border-radius: 5px; font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
         .drawn-lot-input { flex: 1; padding: 5px 8px; border: 1px solid #ddd; border-radius: 5px; font-size: 12px; color: #333; }
@@ -1510,8 +1511,8 @@ function rebuildEditShapeDisplay() {
         var next = pts[(i + 1) % pts.length];
         var mid  = L.latLng((pt.lat + next.lat) / 2, (pt.lng + next.lng) / 2);
         var mp   = L.circleMarker(mid, {
-            radius: 5, color: '#ff9800', fillColor: '#fff',
-            fillOpacity: 0.9, weight: 2, opacity: 0.8, className: 'divide-vertex'
+            radius: 7, color: '#ff9800', fillColor: '#fff',
+            fillOpacity: 1, weight: 2.5, opacity: 1, className: 'divide-vertex'
         }).addTo(editShapeLayerGroup);
         mp._isMidpoint = true;
         (function(insertAfter) {
@@ -2501,8 +2502,8 @@ function _rebuildReshapeDisplay() {
         var next = pts[(i + 1) % pts.length];
         var mid  = L.latLng((pt.lat + next.lat) / 2, (pt.lng + next.lng) / 2);
         var mp   = L.circleMarker(mid, {
-            radius: 5, color: '#7b1fa2', fillColor: '#fff',
-            fillOpacity: 0.9, weight: 2, opacity: 0.8, className: 'divide-vertex'
+            radius: 7, color: '#7b1fa2', fillColor: '#fff',
+            fillOpacity: 1, weight: 2.5, opacity: 1, className: 'divide-vertex'
         }).addTo(reshapeLayerGroup);
         mp._isMidpoint = true;
         (function(insertAfter) {
@@ -2716,9 +2717,18 @@ function makeDraggableVertex(latlng, color, markerArray, onDrag) {
 }
 
 function makeMidpointMarker(pt, color, markerArray, insertAfterIdx, onInsert) {
-    var m=L.circleMarker(pt,{radius:5,color:color,fillColor:'#fff',fillOpacity:0.9,weight:2,opacity:0.7,className:'divide-vertex'}).addTo(map);
-    m._isMidpoint=true;
-    m.on('mousedown touchstart click', function(e){ L.DomEvent.stop(e); onInsert(pt, insertAfterIdx); });
+    var m = L.circleMarker(pt, {
+        radius: 7, color: color, fillColor: '#fff',
+        fillOpacity: 1, weight: 2.5, opacity: 1, className: 'divide-vertex',
+        // Slightly transparent to distinguish from full vertices
+        interactive: true
+    }).addTo(map);
+    m._isMidpoint = true;
+    // Use a + icon inside to signal "add point here"
+    m.on('mousedown touchstart click', function(e) {
+        L.DomEvent.stop(e);
+        onInsert(m.getLatLng(), insertAfterIdx);
+    });
     return m;
 }
 
@@ -2889,7 +2899,11 @@ function renderDividePanel(lotId) {
     sub.innerHTML =
         '<div class="divide-panel">' +
         '<div class="divide-panel-title"><i class="fas fa-cut" style="margin-right:6px"></i>Dividing into '+divideTotalParts+' Plots</div>' +
-        '<p style="font-size:11px;color:#666;margin-bottom:10px">Click <strong>✏ Edit</strong> on a plot to drag its corners. Right-click a corner to remove it. Click edge midpoints to add corners.</p>' +
+        '<div style="font-size:11px;color:#555;background:#f5f5f5;border-radius:7px;padding:7px 10px;margin-bottom:10px;line-height:1.6">' +
+        '<span style="color:#1a2744;font-weight:700">● Filled circle</span> = corner — drag to reshape<br>' +
+        '<span style="color:#1a2744;font-weight:700">○ Hollow circle</span> = midpoint — click to add corner here<br>' +
+        '<span style="color:#555">Right-click a corner to remove it (min 3)</span>' +
+        '</div>' +
         '<div style="margin-bottom:10px">'+partsHtml+'</div>' +
         '<div style="font-size:10.5px;color:#e53935;margin-bottom:8px"><i class="fas fa-exclamation-triangle" style="margin-right:3px"></i>Plot 1 auto-fills unclaimed area. Plots stay inside the original boundary.</div>' +
         '<div style="display:flex;gap:8px">' +
