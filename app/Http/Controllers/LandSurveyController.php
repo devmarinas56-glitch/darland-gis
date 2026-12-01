@@ -235,60 +235,79 @@ class LandSurveyController extends Controller
     public function divideLot(Request $request, SurveyLot $lot)
     {
         $validated = $request->validate([
-            'parts'         => ['required', 'array', 'min:2'],
-            'parts.*.owner' => ['required', 'string'],
+            'parts'           => ['required', 'array', 'min:2'],
+            'parts.*.owner'   => ['required', 'string'],
             'parts.*.polygon' => ['required', 'array'],
-            'parts.*.area'  => ['nullable', 'numeric', 'min:0'],
-            // Legacy 2-part support
-            'polygon_a' => ['nullable', 'array'],
-            'polygon_b' => ['nullable', 'array'],
-            'owner_a'   => ['nullable', 'string'],
-            'owner_b'   => ['nullable', 'string'],
-            'area_a'    => ['nullable', 'numeric', 'min:0'],
-            'area_b'    => ['nullable', 'numeric', 'min:0'],
+            'parts.*.area'    => ['nullable', 'numeric', 'min:0'],
         ]);
 
-        $survey = $lot->survey;
+        $survey  = $lot->survey;
+        $parts   = $validated['parts'];
+        $partA   = $parts[0];   // index 0 = remainder that stays with the original lot
+        $userId  = auth()->id();
 
-        // Normalise: support both new `parts` array and legacy 2-part payload
-        if (!empty($validated['parts'])) {
-            $parts = $validated['parts'];
-        } else {
-            $parts = [
-                ['owner' => $validated['owner_a'], 'polygon' => $validated['polygon_a'], 'area' => $validated['area_a'] ?? null],
-                ['owner' => $validated['owner_b'], 'polygon' => $validated['polygon_b'], 'area' => $validated['area_b'] ?? null],
-            ];
-        }
+        // ── Determine root lot id (the ultimate ancestor) ──────────
+        $rootId = $lot->root_lot_id ?? $lot->id;
 
-        // Mark the original lot as divided — keep its original polygon intact as a boundary reference.
-        // It will NOT be shown as a selectable plot on the map; only its child lots are.
-        $lot->update(['is_divided' => true]);
+        \DB::transaction(function () use ($lot, $survey, $parts, $partA, $userId, $rootId) {
 
-        // Create all N child lots (including Plot 1 — the original lot is now just the boundary record)
-        $nextNum = ($survey->lots()->max('lot_number') ?? 0) + 1;
-        foreach ($parts as $part) {
-            $area = isset($part['area']) && $part['area'] > 0
-                ? round(floatval($part['area']), 2)
+            // ── Snapshot original polygon on FIRST division only ───
+            if (!$lot->original_polygons) {
+                $lot->original_polygons = $lot->polygons;
+            }
+
+            $areaA = isset($partA['area']) && $partA['area'] > 0
+                ? round(floatval($partA['area']), 2)
                 : round($lot->area / count($parts), 2);
 
-            SurveyLot::create([
-                'land_survey_id' => $survey->id,
-                'lot_number'     => $nextNum++,
-                'owner_name'     => $part['owner'],
-                'land_type'      => $lot->land_type ?? 'agricultural',
-                'area'           => $area,
-                'polygons'       => json_encode([$part['polygon']]),
-                'parent_lot_id'  => $lot->id,
-                'is_divided'     => false,
+            // ── CRITICAL FIX: update the original lot's polygon to the REMAINDER (Part A) ──
+            // This ensures that re-dividing this lot later uses only the remaining area.
+            $lot->update([
+                'polygons'   => json_encode([$partA['polygon']]),  // current active = remainder
+                'area'       => $areaA,
+                'owner_name' => $partA['owner'],
+                'is_divided' => true,
+                'divided_at' => now(),
+                'divided_by' => $userId,
+                'root_lot_id'=> $rootId,
             ]);
-        }
 
-        // Recalculate survey totals
-        $survey->total_area = round($survey->lots()->sum('area'), 2);
-        $survey->lot_count  = $survey->lots()->count();
-        $survey->save();
+            // ── Create child lots for parts B, C, D... ─────────────
+            // These are NEW permanent records, children of the original lot.
+            // We use the survey's max lot_number to avoid collisions.
+            $nextNum = ($survey->lots()->max('lot_number') ?? 0) + 1;
 
-        return response()->json(['success' => true, 'survey' => $survey->load('lots')]);
+            foreach (array_slice($parts, 1) as $part) {
+                $area = isset($part['area']) && $part['area'] > 0
+                    ? round(floatval($part['area']), 2)
+                    : round($lot->area / count($parts), 2);
+
+                SurveyLot::create([
+                    'land_survey_id'   => $survey->id,
+                    'lot_number'       => $nextNum++,
+                    'owner_name'       => $part['owner'],
+                    'land_type'        => $lot->land_type ?? 'agricultural',
+                    'area'             => $area,
+                    'polygons'         => json_encode([$part['polygon']]),
+                    'parent_lot_id'    => $lot->id,
+                    'root_lot_id'      => $rootId,
+                    'is_divided'       => false,
+                ]);
+            }
+
+            // ── Recalculate survey totals — exclude divided parents (double-count fix) ──
+            // Only count NON-divided lots: they represent actual current land parcels.
+            // Divided lots' area is covered by their children.
+            $activeLots = $survey->lots()->where('is_divided', false)->get();
+            $survey->total_area = round($activeLots->sum('area'), 2);
+            $survey->lot_count  = $activeLots->count();
+            $survey->save();
+        });
+
+        return response()->json([
+            'success' => true,
+            'survey'  => $survey->load('lots'),
+        ]);
     }
 
     // ── Check for overlapping polygons ────────────────────────────
@@ -375,21 +394,23 @@ class LandSurveyController extends Controller
     {
         $survey = $lot->survey;
 
-        // If this lot is a divided parent, also delete all its children
-        $lot->children()->delete();
+        // If this lot is a divided parent, also delete all its children recursively
+        $lot->children()->each(function($child) {
+            $child->children()->delete();
+            $child->delete();
+        });
 
         $lot->delete();
 
-        // Recalculate survey totals
-        $remaining = $survey->lots()->count();
+        // Recalculate using active (non-divided) lots only
+        $remaining = $survey->lots()->where('is_divided', false)->count();
 
-        // If no lots remain, delete the survey itself
         if ($remaining === 0) {
             $survey->delete();
             return response()->json(['success' => true, 'survey_deleted' => true]);
         }
 
-        $survey->total_area = round($survey->lots()->sum('area'), 2);
+        $survey->total_area = round($survey->lots()->where('is_divided', false)->sum('area'), 2);
         $survey->lot_count  = $remaining;
         $survey->save();
 
@@ -403,15 +424,21 @@ class LandSurveyController extends Controller
         return response()->json($surveys->map(function ($survey) {
             $data = $survey->toArray();
             $data['attachment_count'] = $survey->attachments->count();
-            // Compute is_divided dynamically: a lot is divided if any sibling has parent_lot_id pointing to it
+            // Compute is_divided dynamically: a lot is divided if any other lot has parent_lot_id pointing to it
             $childParentIds = $survey->lots->pluck('parent_lot_id')->filter()->flip();
             $data['lots'] = $survey->lots->map(function ($lot) use ($childParentIds) {
                 $lotData = $lot->toArray();
                 $lotData['attachment_count'] = $lot->attachments()->count();
-                // Override is_divided: true if this lot has any children OR the DB flag is set
                 $lotData['is_divided'] = $lot->is_divided || isset($childParentIds[$lot->id]);
+                // Expose original polygon for reference
+                $lotData['original_polygons'] = $lot->original_polygons;
+                $lotData['root_lot_id']        = $lot->root_lot_id;
                 return $lotData;
             });
+            // Expose correct totals — only active (non-divided) lots
+            $activeLots = $survey->lots->where('is_divided', false)->filter(fn($l) => !isset($childParentIds[$l->id]));
+            $data['total_area'] = round($activeLots->sum('area'), 2);
+            $data['lot_count']  = $activeLots->count();
             return $data;
         }));
     }

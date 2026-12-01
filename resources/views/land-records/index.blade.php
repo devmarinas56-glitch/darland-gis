@@ -1982,19 +1982,23 @@ function renderSurveyOnMap(survey) {
         }
         surveyLayers[survey.id].lots[lot.id] = [];
 
-        // Divided parent lots are boundary-only records — not selectable plots on the map.
-        // A lot is divided if the DB flag says so OR if any sibling has parent_lot_id pointing here.
+        // Divided parent lots now have their own polygon (the remainder after division).
+        // They ARE selectable on the map — they represent the remaining area.
+        // We show them with a distinct style to indicate they have children.
         const isDivided = lot.is_divided || dividedIds.has(lot.id);
-        if (isDivided) return;
+        // No longer skip divided lots — they have their own remaining polygon to display.
 
         polygons.forEach(poly => {
             if (!poly || poly.length < 3) return;
-            // Sub-lots (children of a divided lot) use purple; normal lots use blue
+            // Sub-lots (children of a divided lot) use purple; divided parents use orange dashed; normal = blue
             const isSubLot    = !!lot.parent_lot_id;
-            const fillColor   = isSubLot ? '#7b1fa2' : '#3a5a9a';
-            const borderColor = isSubLot ? '#7b1fa2' : '#1a2744';
+            const fillColor   = isDivided ? '#e65100' : (isSubLot ? '#7b1fa2' : '#3a5a9a');
+            const borderColor = isDivided ? '#e65100' : (isSubLot ? '#7b1fa2' : '#1a2744');
+            const dashArray   = isDivided ? '5,3' : null;
+            const fillOp      = isDivided ? 0.15 : 0.3;
             const layer = L.polygon(poly, {
-                color: borderColor, fillColor: fillColor, fillOpacity: 0.3, weight: 1.5
+                color: borderColor, fillColor: fillColor, fillOpacity: fillOp,
+                weight: 1.5, dashArray: dashArray
             }).addTo(map);
             (function(capturedLot, capturedLayer) {
                 capturedLayer.on('click', function() { openLotPopup(capturedLot, capturedLayer); });
@@ -2041,11 +2045,6 @@ function openLotPopup(lot, layer) {
     // Find the survey this lot belongs to
     const survey = allSurveys.find(s => (s.lots||[]).some(l => l.id === lot.id));
     if (!survey) return;
-
-    // If this lot is a divided parent (has children), clicking it should do nothing —
-    // only the child lots are selectable. Computed dynamically as a fallback.
-    const hasChildren = (survey.lots||[]).some(l => l.parent_lot_id === lot.id);
-    if (lot.is_divided || hasChildren) return;
 
     // Highlight briefly
     layer.setStyle({ weight: 3, color: '#e65100', fillOpacity: 0.45 });
@@ -2213,11 +2212,9 @@ function selectLotDetail(lotId, surveyId) {
         }
         return;
     }
-    // Divided parent lots are boundary records — not selectable as individual plots
-    const checkSurvey = allSurveys.find(s => s.id === surveyId);
-    const checkLot    = (checkSurvey ? checkSurvey.lots||[] : []).find(l => l.id === lotId);
-    const checkHasChildren = checkSurvey ? (checkSurvey.lots||[]).some(l => l.parent_lot_id === lotId) : false;
-    if (checkLot && (checkLot.is_divided || checkHasChildren)) return;
+    // Divided parent lots are now selectable — they represent the remaining area.
+    // Only block if explicitly has no polygon (pure boundary record from old system).
+    // We allow clicking divided lots so users can re-divide or view their remaining area.
     if (currentLotId === lotId) {
         currentLotId = null;
         const panel = document.getElementById(`lot-detail-inline-${lotId}`);
@@ -2274,12 +2271,17 @@ function showLotDetailPanel(lot, container) {
         ? '<div class="lot-detail-row"><span class="lot-detail-label">Notes</span><span class="lot-detail-val" style="font-size:11.5px;font-style:italic">' + lot.notes + '</span></div>'
         : '';
 
-    // Status row — sub-lots show which parent they came from
+    // Status row — sub-lots show which parent they came from; divided lots show sub-lot count
     let statusRow = '';
     if (lot.parent_lot_id) {
         const parentLot = (currentLotSurvey ? currentLotSurvey.lots||[] : []).find(function(l){ return l.id === lot.parent_lot_id; });
         const parentRef = parentLot ? 'Lot ' + parentLot.lot_number : 'Lot #' + lot.parent_lot_id;
         statusRow = '<div class="lot-detail-row"><span class="lot-detail-label">Origin</span><span class="lot-detail-val"><span style="padding:2px 8px;border-radius:6px;font-size:11px;font-weight:600;background:#f3e5f5;color:#7b1fa2;border:1px solid #ce93d8"><i class="fas fa-sitemap" style="margin-right:3px"></i>Sub-lot</span> <span style="font-size:10.5px;color:#aaa">split from ' + parentRef + '</span></span></div>';
+    }
+    if (lot.is_divided) {
+        const survey = currentLotSurvey;
+        const childCount = survey ? (survey.lots||[]).filter(l => l.parent_lot_id === lot.id).length : 0;
+        statusRow += '<div class="lot-detail-row"><span class="lot-detail-label">Sub-lots</span><span class="lot-detail-val"><span style="padding:2px 8px;border-radius:6px;font-size:11px;font-weight:600;background:#fff3e0;color:#e65100;border:1px solid #ffcc80"><i class="fas fa-cut" style="margin-right:3px"></i>' + childCount + ' sub-lot' + (childCount !== 1 ? 's' : '') + '</span> <span style="font-size:10.5px;color:#aaa">— showing remaining area</span></span></div>';
     }
 
     const actionBar = isAdmin
@@ -3430,21 +3432,27 @@ function showSurveyDetail(survey, selectedLotId = null) {
         const indentStyle = indent ? 'margin-left:14px;border-left:3px solid #e0e0e0;padding-left:4px;' : '';
         const inlineContainer = isSelected ? '<div id="lot-detail-inline-' + lot.id + '"></div>' : '';
 
-        // Divided parent: show as non-clickable header (detected via DB flag OR having children)
+        // Divided parent lots are now selectable (they have their own remaining polygon).
+        // Show them with a visual indicator that they have sub-lots.
         if (lot.is_divided || childMap[lot.id]) {
-            const children = childMap[lot.id] || [];
-            const childRows = children.map(function(c) { return makeLotRow(c, true); }).join('');
-            return '<div style="margin-bottom:4px">' +
-                '<div style="padding:6px 8px;background:#fff8f0;border:1px solid #ffcc80;border-radius:7px;cursor:default;' + indentStyle + '">' +
-                '<div style="display:flex;align-items:center;gap:6px">' +
+            var children = childMap[lot.id] || [];
+            var childCount = children.length;
+            var selStyle2 = isSelected ? 'border:2px solid #e65100;background:#fff8f0;border-radius:8px;' : '';
+            var inlineContainer2 = isSelected ? '<div id="lot-detail-inline-' + lot.id + '"></div>' : '';
+            var childRows = children.map(function(c) { return makeLotRow(c, true); }).join('');
+            return '<div class="lot-list-item" id="lot-row-' + lot.id + '" onclick="selectLotDetail(' + lot.id + ',' + survey.id + ')" style="cursor:pointer;' + selStyle2 + indentStyle + '">' +
+                '<div style="display:flex;align-items:center;justify-content:space-between;width:100%;gap:6px">' +
+                '<div style="display:flex;align-items:center;gap:6px;min-width:0">' +
                 '<span style="background:#e65100;color:white;padding:2px 7px;border-radius:4px;font-size:10px;font-weight:700">Lot ' + lot.lot_number + '</span>' +
-                '<div style="font-size:11px;color:#e65100;font-weight:600">' + lot.owner_name + '</div>' +
-                '<span style="font-size:9.5px;background:#fff3e0;color:#e65100;border-radius:8px;padding:1px 6px;border:1px solid #ffcc80;margin-left:auto"><i class="fas fa-cut"></i> divided into ' + children.length + ' plots</span>' +
-                '</div>' +
-                '<div style="font-size:10px;color:#aaa;margin-top:2px">' + Number(lot.area).toLocaleString() + ' sqm total \u00b7 ' + (lot.area/10000).toFixed(4) + ' ha' + (lot.land_type ? ' \u00b7 ' + lot.land_type : '') + '</div>' +
-                '</div>' +
-                (childRows ? '<div style="margin-top:3px">' + childRows + '</div>' : '') +
-                '</div>';
+                '<div style="min-width:0">' +
+                '<div class="lot-list-owner">' + lot.owner_name + '</div>' +
+                '<div style="font-size:10.5px;color:#aaa">' + Number(lot.area).toLocaleString() + ' sqm \u00b7 ' + (lot.area/10000).toFixed(4) + ' ha' + (lot.land_type ? ' \u00b7 ' + lot.land_type : '') + '</div>' +
+                '</div></div>' +
+                '<div style="display:flex;gap:4px;flex-shrink:0;align-items:center">' +
+                '<span style="font-size:9px;background:#fff3e0;color:#e65100;border-radius:8px;padding:1px 6px;border:1px solid #ffcc80"><i class="fas fa-cut"></i> ' + childCount + ' sub-lots</span>' +
+                '<i class="fas fa-chevron-right" style="font-size:10px;color:#ccc"></i>' +
+                '</div></div></div>' + inlineContainer2 +
+                (childRows ? '<div style="margin-top:3px">' + childRows + '</div>' : '');
         }
 
         return '<div class="lot-list-item" id="lot-row-' + lot.id + '" onclick="selectLotDetail(' + lot.id + ',' + survey.id + ')" style="cursor:pointer;' + selStyle + indentStyle + '">' +
