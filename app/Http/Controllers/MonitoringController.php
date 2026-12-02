@@ -81,7 +81,6 @@ class MonitoringController extends Controller
         $validated = LandSurvey::where('status', 'validated')->count();
         $forReview = LandSurvey::where('status', 'for_review')->count();
         $pending = LandSurvey::where('status', 'pending')->count();
-        
         // Total area from lots table
         $totalAreaSqm = SurveyLot::sum('area');
         $totalAreaHa = round($totalAreaSqm / 10000, 2);
@@ -132,10 +131,31 @@ class MonitoringController extends Controller
                 ];
             });
 
+        // File Management summary (separate system, fetched over HTTP, cached 60s)
+        $fmStats = $this->getFmStats();
+
         return view('monitoring.gis-overview', compact(
             'total','validated','forReview','pending','totalAreaHa',
-            'municipalities','recentActivity','byMuni'
+            'municipalities','recentActivity','byMuni','fmStats'
         ));
+    }
+
+    // ── Fetch File Management stats over HTTP (fast, cached) ─────
+    private function getFmStats(): ?array
+    {
+        return cache()->remember('fm_summary', 60, function () {
+            try {
+                $token = env('FM_SUMMARY_TOKEN', 'dar-monitoring-2024-xk92m');
+                $url = 'https://dar-file-management-system.onrender.com/api/monitoring-summary?token=' . urlencode($token);
+                $ctx = stream_context_create(['http' => ['timeout' => 4]]);
+                $body = @file_get_contents($url, false, $ctx);
+                if ($body === false) return null;
+                $data = json_decode($body, true);
+                return is_array($data) && isset($data['total_reports']) ? $data : null;
+            } catch (\Throwable $e) {
+                return null;
+            }
+        });
     }
 
     // ── Land Parcel Monitoring ────────────────────────────────────
