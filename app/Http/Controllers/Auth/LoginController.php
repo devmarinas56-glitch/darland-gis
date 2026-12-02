@@ -48,11 +48,8 @@ class LoginController extends Controller
                 if ($fmsRole === 'fms') $fmsRole = 'admin';
             }
 
-            if ($fmsRole) {
-                // Redirect FM users to FM system with auto-login
-                return redirect()->away('https://dar-file-management-system.onrender.com/login?email=' . urlencode($email))
-                    ->header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
-            }
+            // FM users don't use GIS - they access FM directly
+            // No redirect - just show GIS dashboard for all users
 
             // GIS users (admin, user) render the GIS dashboard directly.
             return app(\App\Http\Controllers\DashboardController::class)->dashboard();
