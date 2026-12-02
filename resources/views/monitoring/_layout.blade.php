@@ -161,10 +161,15 @@
 
     <div class="sb-workspace-label">Monitoring Workspace</div>
 
-    <!-- System switcher chips -->
+    <!-- System switcher -->
     <div class="sb-section-label">File Management</div>
+    @php
+        $fmToken = hash_hmac('sha256', 'monitoring|' . now()->timestamp, env('MONITORING_AUTO_LOGIN_SECRET', ''));
+        $fmTs    = now()->timestamp;
+        $fmUrl   = 'https://dar-file-management-system.onrender.com/monitoring/auto-login?token=' . $fmToken . '&ts=' . $fmTs;
+    @endphp
     <div class="sys-chips">
-        <a href="https://dar-file-management-system.onrender.com/monitoring" class="sys-chip inactive">
+        <a href="{{ $fmUrl }}" class="sys-chip inactive">
             <i class="fas fa-folder-open"></i>
             <div>
                 <div>File Management</div>

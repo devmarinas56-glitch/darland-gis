@@ -91,6 +91,31 @@ Route::post('/logout', [LoginController::class, 'logout'])->name('logout');
 Route::get('/logout', [LoginController::class, 'logout']);
 
 // ── Monitoring portal (separate login/session guard) ─────────
+Route::get('/monitoring/auto-login', function (\Illuminate\Http\Request $request) {
+    $secret = env('MONITORING_AUTO_LOGIN_SECRET', '');
+    $token  = $request->query('token', '');
+    $ts     = (int) $request->query('ts', 0);
+
+    if (!$secret || !$token || abs(time() - $ts) > 60) {
+        return redirect()->route('monitoring.login');
+    }
+
+    $expected = hash_hmac('sha256', 'monitoring|' . $ts, $secret);
+    if (!hash_equals($expected, $token)) {
+        return redirect()->route('monitoring.login');
+    }
+
+    $user = \App\Models\User::where('role', 'monitoring')->first();
+    if (!$user) {
+        return redirect()->route('monitoring.login');
+    }
+
+    \Illuminate\Support\Facades\Auth::login($user, true);
+    $request->session()->regenerate();
+
+    return redirect()->route('monitoring.overview');
+})->name('monitoring.auto-login');
+
 Route::get('/monitoring/login',  [\App\Http\Controllers\MonitoringController::class, 'showLogin'])->name('monitoring.login');
 Route::post('/monitoring/login', [\App\Http\Controllers\MonitoringController::class, 'login'])->name('monitoring.login.post');
 Route::get('/monitoring/logout', [\App\Http\Controllers\MonitoringController::class, 'logout'])->name('monitoring.logout');
