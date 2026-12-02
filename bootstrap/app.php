@@ -21,7 +21,12 @@ return Application::configure(basePath: dirname(__DIR__))
             Request::HEADER_X_FORWARDED_AWS_ELB
         );
 
-        $middleware->redirectGuestsTo('/login');
+        $middleware->redirectGuestsTo(function (\Illuminate\Http\Request $request) {
+            if ($request->is('monitoring') || $request->is('monitoring/*')) {
+                return '/monitoring/login';
+            }
+            return '/login';
+        });
         $middleware->validateCsrfTokens(except: ['login', 'monitoring/login']);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
