@@ -48,21 +48,10 @@ class LoginController extends Controller
                 if ($fmsRole === 'fms') $fmsRole = 'admin';
             }
 
-            if ($fmsRole) {
-                // Simple SSO: just send email to FM
-                $action = 'https://dar-file-management-system.onrender.com/sso';
-                return response(
-                    '<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Opening File Management</title></head>'
-                    . '<body><form id="fms-sso" method="POST" action="' . htmlspecialchars($action) . '">'
-                    . '<input type="hidden" name="email" value="' . htmlspecialchars($email) . '">'
-                    . '</form><script>document.getElementById("fms-sso").submit();</script>'
-                    . '</body></html>',
-                    200,
-                    ['Cache-Control' => 'no-store, no-cache, must-revalidate, max-age=0']
-                );
-            }
+            // FM accounts exist in both systems but login independently
+            // No auto-redirect to FM - users access FM directly at dar-file-management-system.onrender.com/login
 
-            // GIS users (admin, user) render the GIS dashboard directly.
+            // All GIS users (admin, user, fms) render the GIS dashboard directly.
             return app(\App\Http\Controllers\DashboardController::class)->dashboard();
         }
 
