@@ -86,7 +86,7 @@ class MonitoringController extends Controller
         $forReview = $surveys->where('status','for_review')->count();
         $pending = $surveys->where('status','pending')->count();
         $totalAreaHa = round($surveys->sum('area_ha'), 2);
-        $municipalities = $surveys->pluck('municipality')->unique()->count();
+        $municipalities = $surveys->pluck('municipality')->unique(); // Keep as collection
         
         // Skip heavy operations
         $recentActivity = collect([]);
