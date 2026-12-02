@@ -524,8 +524,7 @@
                         </div>
                     </div>
 
-                    <div class="form-grid-2">
-                        <div class="form-row">
+                    <div class="form-row">
                             <label class="form-label">Barangay <span class="info-tip" data-tip="Select a barangay after choosing a municipality.">?</span></label>
                             <select id="surveyBarangay" class="form-input" disabled>
                                 <option value="">— Select Barangay —</option>
@@ -533,11 +532,6 @@
                             <input type="text" id="surveyBarangayCustom" class="form-input"
                                    placeholder="Type barangay name" style="display:none;margin-top:6px">
                         </div>
-                        <div class="form-row">
-                            <label class="form-label">Barangay No./Zone</label>
-                            <input type="text" id="surveyZone" class="form-input" placeholder="e.g. Zone 3">
-                        </div>
-                    </div>
 
                     <div class="form-row">
                         <label class="form-label">Location / Address</label>
@@ -1703,7 +1697,6 @@ function onCoordInput() {
 function buildNotes() {
     return [
         val('surveyNotes'),
-        val('surveyZone')          ? 'Zone: '      + val('surveyZone')        : '',
         getBrgyValue()             ? 'Brgy: '      + getBrgyValue()           : '',
         val('surveyLocation')      ? 'Loc: '       + val('surveyLocation')    : '',
         val('surveyProvince')      ? 'Province: '  + val('surveyProvince')    : '',
@@ -1786,7 +1779,7 @@ function resetDrawMode() {
     drawnPolygons = [];
     renderDrawnLotsList();
     ['lsnInput','originalOwner','surveyNotes','surveyMunicipality','surveyDate',
-     'surveyZone','surveyBarangay','surveyLocation','surveyProvince','surveyLat','surveyLng',
+     'surveyBarangay','surveyLocation','surveyProvince','surveyLat','surveyLng',
      'surveyMunicipalityCustom','surveyBarangayCustom',
      'boundaryLine','boundaryBearing','boundaryDistance','boundaryLotNo','boundaryClaimant'
     ].forEach(id => { const el = document.getElementById(id); if (el) el.value=''; });
@@ -1938,7 +1931,7 @@ async function saveLSNGrid() {
 
 function resetGridMode() {
     ['lsnInput','originalOwner','surveyNotes','surveyMunicipality','surveyDate',
-     'surveyZone','surveyBarangay','surveyLocation','surveyProvince','surveyLat','surveyLng',
+     'surveyBarangay','surveyLocation','surveyProvince','surveyLat','surveyLng',
      'surveyMunicipalityCustom','surveyBarangayCustom',
      'boundaryLine','boundaryBearing','boundaryDistance','boundaryLotNo','boundaryClaimant',
      'centerLat','centerLng','totalArea','lotCount'
@@ -4955,22 +4948,45 @@ function onMunicipalityChange(muni) {
 
     const province = document.getElementById('surveyProvince').value;
 
-    // Add hardcoded barangays
+    // 1. Add hardcoded barangays (skip the built-in '— Custom —' marker)
     if (province && locationData[province] && locationData[province][muni]) {
         brgySel.disabled = false;
         locationData[province][muni].forEach(b => {
+            if (b === '— Custom —') return; // skip — we add this last manually
             const o = document.createElement('option');
-            if (b === '— Custom —') {
-                o.value = '__custom_brgy__';
-                o.textContent = '— Type custom barangay —';
-            } else {
-                o.value = b; o.textContent = b;
-            }
+            o.value = b; o.textContent = b;
             brgySel.appendChild(o);
         });
     }
 
-    // Also load DB barangays for this municipality
+    // 2. Add pinned barangays from cachedDbPins immediately (above custom option)
+    var pinnedForMuni = cachedDbPins.filter(function(p) {
+        return p.pinType === 'barangay' && p.municipality === muni && p.name;
+    });
+    pinnedForMuni.forEach(function(p) {
+        var exists = Array.from(brgySel.options).some(function(o) { return o.value === p.name; });
+        if (!exists) {
+            var o = document.createElement('option');
+            o.value = p.name;
+            o.textContent = p.name + ' 📍';
+            brgySel.disabled = false;
+            brgySel.appendChild(o);
+        }
+    });
+
+    // 3. Add custom option
+    var addCustomOption = function() {
+        var existingCustom = Array.from(brgySel.options).find(function(o) { return o.value === '__custom_brgy__'; });
+        if (!existingCustom) {
+            var custom = document.createElement('option');
+            custom.value = '__custom_brgy__'; custom.textContent = '— Type custom barangay —';
+            brgySel.appendChild(custom);
+        }
+        if (brgySel.options.length > 1) brgySel.disabled = false;
+    };
+    addCustomOption();
+
+    // 4. Load additional DB barangays async and insert before the custom option
     apiFetch('/api/barangays?municipality=' + encodeURIComponent(muni)).then(res => {
         (res.barangays || []).forEach(brgy => {
             const exists = Array.from(brgySel.options).some(o => o.value === brgy.name);
@@ -4978,26 +4994,13 @@ function onMunicipalityChange(muni) {
                 brgySel.disabled = false;
                 const o = document.createElement('option');
                 o.value = brgy.name; o.textContent = brgy.name + ' ★';
-                brgySel.appendChild(o);
+                // Insert before the custom option
+                const customOpt = Array.from(brgySel.options).find(o2 => o2.value === '__custom_brgy__');
+                if (customOpt) brgySel.insertBefore(o, customOpt);
+                else brgySel.appendChild(o);
             }
         });
-        // Always ensure custom option is last
-        const existingCustom = Array.from(brgySel.options).find(o => o.value === '__custom_brgy__');
-        if (!existingCustom) {
-            const custom = document.createElement('option');
-            custom.value = '__custom_brgy__'; custom.textContent = '— Type custom barangay —';
-            brgySel.appendChild(custom);
-        }
-        if (brgySel.options.length > 1) brgySel.disabled = false;
-    }).catch(() => {
-        // Ensure custom option exists even if API fails
-        if (!Array.from(brgySel.options).some(o => o.value === '__custom_brgy__')) {
-            const custom = document.createElement('option');
-            custom.value = '__custom_brgy__'; custom.textContent = '— Type custom barangay —';
-            brgySel.appendChild(custom);
-        }
-        if (brgySel.options.length > 1) brgySel.disabled = false;
-    });
+    }).catch(() => {});
 
     // Show/hide custom barangay text input on change
     brgySel.onchange = function() {
