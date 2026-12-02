@@ -161,9 +161,16 @@
 
     <div class="sb-workspace-label">Monitoring Workspace</div>
 
-    <!-- System indicator -->
-    <div class="sb-section-label">GIS Monitoring</div>
+    <!-- System switcher chips -->
+    <div class="sb-section-label">File Management</div>
     <div class="sys-chips">
+        <a href="https://dar-file-management-system.onrender.com/monitoring" class="sys-chip inactive">
+            <i class="fas fa-folder-open"></i>
+            <div>
+                <div>File Management</div>
+                <div class="sys-chip-sub">Files, documents, reports</div>
+            </div>
+        </a>
         <div class="sys-chip active">
             <i class="fas fa-map-marked-alt"></i>
             <div>
@@ -181,14 +188,6 @@
         <a href="{{ route('monitoring.reports') }}"   class="nav-item {{ ($active??'')==='reports'   ? 'active' : '' }}"><i class="fas fa-chart-bar"></i> GIS Reports</a>
         <a href="{{ route('monitoring.land-report') }}" class="nav-item {{ ($active??'')==='land-report' ? 'active' : '' }}"><i class="fas fa-file-alt"></i> Generate Land Report</a>
         <a href="{{ route('monitoring.analytics') }}" class="nav-item {{ ($active??'')==='analytics' ? 'active' : '' }}"><i class="fas fa-chart-line"></i> Analytics</a>
-
-        <div class="sb-section-label" style="padding-top:14px">File Management</div>
-        <a href="https://dar-file-management-system.onrender.com/monitoring"           class="nav-item"><i class="fas fa-chart-pie"></i> File Mgt Overview</a>
-        <a href="https://dar-file-management-system.onrender.com/monitoring/files"     class="nav-item"><i class="fas fa-file-alt"></i> File Monitoring</a>
-        <a href="https://dar-file-management-system.onrender.com/monitoring/documents" class="nav-item"><i class="fas fa-folder"></i> Documents</a>
-        <a href="https://dar-file-management-system.onrender.com/monitoring/activity"  class="nav-item"><i class="fas fa-history"></i> Activity History</a>
-        <a href="https://dar-file-management-system.onrender.com/monitoring/reports"   class="nav-item"><i class="fas fa-tachometer-alt"></i> Reports</a>
-        <a href="https://dar-file-management-system.onrender.com/monitoring/system"    class="nav-item"><i class="fas fa-info-circle"></i> System Information</a>
     </div>
 
     <div class="sb-footer">
