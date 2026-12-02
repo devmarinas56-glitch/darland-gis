@@ -75,6 +75,55 @@ class MonitoringController extends Controller
     public function overview()
     {
         $this->requireMonitoring();
+        
+        // === FILE MANAGEMENT DATA ===
+        // Get FM E-BAR stats from FM database
+        $fmEbarStats = cache()->remember('gis_fm_ebar_stats', 30, function() {
+            try {
+                $fmDb = \DB::connection('pgsql_fm');
+                return $fmDb->select("
+                    SELECT 
+                        COUNT(*) as total_submissions,
+                        COUNT(CASE WHEN status = 'submitted' THEN 1 END) as pending,
+                        COUNT(CASE WHEN status = 'approved' THEN 1 END) as approved,
+                        COUNT(CASE WHEN registered_at IS NOT NULL THEN 1 END) as registered
+                    FROM ebar_submissions
+                ")[0] ?? (object)['total_submissions'=>0,'pending'=>0,'approved'=>0,'registered'=>0];
+            } catch(\Exception $e) {
+                return (object)['total_submissions'=>0,'pending'=>0,'approved'=>0,'registered'=>0];
+            }
+        });
+        
+        $fmByProgram = cache()->remember('gis_fm_by_program', 30, function() {
+            try {
+                $fmDb = \DB::connection('pgsql_fm');
+                return $fmDb->select("
+                    SELECT program, COUNT(*) as total
+                    FROM ebar_submissions
+                    GROUP BY program
+                    ORDER BY program
+                ");
+            } catch(\Exception $e) {
+                return [];
+            }
+        });
+        
+        $fmRecentSubmissions = cache()->remember('gis_fm_recent', 15, function() {
+            try {
+                $fmDb = \DB::connection('pgsql_fm');
+                return $fmDb->select("
+                    SELECT e.id, e.program, e.year, e.quarter, e.status, e.submitted_at, u.name as user_name, u.role
+                    FROM ebar_submissions e
+                    JOIN users u ON e.user_id = u.id
+                    ORDER BY e.submitted_at DESC
+                    LIMIT 5
+                ");
+            } catch(\Exception $e) {
+                return [];
+            }
+        });
+        
+        // === GIS DATA ===
         $surveys     = $this->getSurveys();
         $total       = $surveys->count();
         $validated   = $surveys->where('status', 'validated')->count();
@@ -96,6 +145,7 @@ class MonitoringController extends Controller
         ])->values()->sortByDesc('total');
 
         return view('monitoring.gis-overview', compact(
+            'fmEbarStats', 'fmByProgram', 'fmRecentSubmissions',
             'surveys','total','validated','forReview','pending','totalAreaHa',
             'municipalities','recentActivity','byMuni'
         ));
