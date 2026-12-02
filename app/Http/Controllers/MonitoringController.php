@@ -86,19 +86,13 @@ class MonitoringController extends Controller
         $forReview = $surveys->where('status','for_review')->count();
         $pending = $surveys->where('status','pending')->count();
         $totalAreaHa = round($surveys->sum('area_ha'), 2);
-        $municipalities = $surveys->pluck('municipality')->unique(); // Keep as collection
+        $municipalities = $surveys->pluck('municipality')->unique();
         
         // Skip heavy operations
         $recentActivity = collect([]);
         $byMuni = collect([]);
-        
-        // No FM data - keep it simple
-        $fmEbarStats = (object)['total_submissions'=>0,'pending'=>0,'approved'=>0,'registered'=>0];
-        $fmByProgram = [];
-        $fmRecentSubmissions = [];
 
         return view('monitoring.gis-overview', compact(
-            'fmEbarStats', 'fmByProgram', 'fmRecentSubmissions',
             'total','validated','forReview','pending','totalAreaHa',
             'municipalities','recentActivity','byMuni'
         ));
