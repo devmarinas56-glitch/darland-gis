@@ -183,7 +183,12 @@
         <a href="{{ route('monitoring.analytics') }}" class="nav-item {{ ($active??'')==='analytics' ? 'active' : '' }}"><i class="fas fa-chart-line"></i> Analytics</a>
 
         <div class="sb-section-label" style="padding-top:14px">File Management</div>
-        <a href="{{ route('monitoring.file-management') }}" class="nav-item {{ ($active??'')==='file-management' ? 'active' : '' }}" style="{{ ($active??'')==='file-management' ? '' : 'border-left-color:#1565c0' }}"><i class="fas fa-folder-open" style="color:{{ ($active??'')==='file-management' ? 'inherit' : '#4d8de8' }}"></i> FM Monitoring</a>
+        <a href="https://dar-file-management-system.onrender.com/monitoring"           class="nav-item"><i class="fas fa-chart-pie"></i> File Mgt Overview</a>
+        <a href="https://dar-file-management-system.onrender.com/monitoring/files"     class="nav-item"><i class="fas fa-file-alt"></i> File Monitoring</a>
+        <a href="https://dar-file-management-system.onrender.com/monitoring/documents" class="nav-item"><i class="fas fa-folder"></i> Documents</a>
+        <a href="https://dar-file-management-system.onrender.com/monitoring/activity"  class="nav-item"><i class="fas fa-history"></i> Activity History</a>
+        <a href="https://dar-file-management-system.onrender.com/monitoring/reports"   class="nav-item"><i class="fas fa-tachometer-alt"></i> Reports</a>
+        <a href="https://dar-file-management-system.onrender.com/monitoring/system"    class="nav-item"><i class="fas fa-info-circle"></i> System Information</a>
     </div>
 
     <div class="sb-footer">
