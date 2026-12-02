@@ -49,16 +49,12 @@ class LoginController extends Controller
             }
 
             if ($fmsRole) {
-                $ts = time();
-                $secret = env('SSO_SECRET', 'dar-pangasinan-sso-2026-shared-secret');
-                $signature = hash_hmac('sha256', $email . '|' . $ts . '|' . $fmsRole, $secret);
-                $token = base64_encode($email . '|' . $ts . '|' . $fmsRole . '|' . $signature);
-
+                // Simple SSO: just send email to FM
                 $action = 'https://dar-file-management-system.onrender.com/sso';
                 return response(
                     '<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Opening File Management</title></head>'
                     . '<body><form id="fms-sso" method="POST" action="' . htmlspecialchars($action) . '">'
-                    . '<input type="hidden" name="token" value="' . htmlspecialchars($token) . '">'
+                    . '<input type="hidden" name="email" value="' . htmlspecialchars($email) . '">'
                     . '</form><script>document.getElementById("fms-sso").submit();</script>'
                     . '</body></html>',
                     200,
