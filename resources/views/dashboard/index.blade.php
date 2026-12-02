@@ -431,9 +431,6 @@
                             <a href="/map-viewer" style="display:flex;align-items:center;gap:10px;padding:10px 12px;background:#f0f4ff;border-radius:8px;text-decoration:none;color:#1a2744;font-size:13px;font-weight:600;transition:background 0.15s" onmouseover="this.style.background='#e3eeff'" onmouseout="this.style.background='#f0f4ff'">
                                 <i class="fas fa-map"></i> Map Viewer
                             </a>
-                            <a href="/submit-report" style="display:flex;align-items:center;gap:10px;padding:10px 12px;background:#f0f4ff;border-radius:8px;text-decoration:none;color:#1a2744;font-size:13px;font-weight:600;transition:background 0.15s" onmouseover="this.style.background='#e3eeff'" onmouseout="this.style.background='#f0f4ff'">
-                                <i class="fas fa-file-alt"></i> Submit Report
-                            </a>
                         </div>
                     </div>
                 </div>
