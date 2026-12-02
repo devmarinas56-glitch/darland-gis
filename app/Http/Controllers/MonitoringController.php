@@ -76,21 +76,61 @@ class MonitoringController extends Controller
     {
         $this->requireMonitoring();
         
-        // Cache getSurveys() for 60 seconds - much faster than reloading
-        $surveys = cache()->remember('mon_surveys', 60, function() {
-            return $this->getSurveys();
+        // Fast direct queries using status column (after migration)
+        $total = LandSurvey::count();
+        $validated = LandSurvey::where('status', 'validated')->count();
+        $forReview = LandSurvey::where('status', 'for_review')->count();
+        $pending = LandSurvey::where('status', 'pending')->count();
+        
+        // Total area from lots table
+        $totalAreaSqm = SurveyLot::sum('area');
+        $totalAreaHa = round($totalAreaSqm / 10000, 2);
+        
+        // Unique municipalities
+        $municipalities = LandSurvey::distinct('municipality')
+            ->whereNotNull('municipality')
+            ->pluck('municipality');
+        
+        // Status by municipality - cached for 60 seconds
+        $byMuni = cache()->remember('mon_by_muni', 60, function() {
+            return LandSurvey::selectRaw(
+                "municipality,
+                 COUNT(*) as total,
+                 COUNT(CASE WHEN status = 'validated' THEN 1 END) as validated,
+                 COUNT(CASE WHEN status = 'for_review' THEN 1 END) as for_review,
+                 COUNT(CASE WHEN status = 'pending' THEN 1 END) as pending"
+            )
+            ->whereNotNull('municipality')
+            ->groupBy('municipality')
+            ->orderByDesc('total')
+            ->get()
+            ->map(function($row) {
+                return [
+                    'municipality' => $row->municipality,
+                    'total' => $row->total,
+                    'validated' => $row->validated,
+                    'for_review' => $row->for_review,
+                    'pending' => $row->pending,
+                ];
+            });
         });
         
-        $total = $surveys->count();
-        $validated = $surveys->where('status','validated')->count();
-        $forReview = $surveys->where('status','for_review')->count();
-        $pending = $surveys->where('status','pending')->count();
-        $totalAreaHa = round($surveys->sum('area_ha'), 2);
-        $municipalities = $surveys->pluck('municipality')->unique();
-        
-        // Skip heavy operations
-        $recentActivity = collect([]);
-        $byMuni = collect([]);
+        // Recent activity - last 10 updated surveys with status
+        $recentActivity = LandSurvey::with('lots')
+            ->orderByDesc('updated_at')
+            ->take(10)
+            ->get()
+            ->map(function($survey) {
+                return (object)[
+                    'lsn' => $survey->lsn,
+                    'original_owner' => $survey->original_owner,
+                    'municipality' => $survey->municipality ?: 'Unknown',
+                    'lot_count' => $survey->lots->count(),
+                    'area_ha' => round($survey->lots->sum('area') / 10000, 4),
+                    'status' => $survey->status,
+                    'updated_at' => $survey->updated_at,
+                ];
+            });
 
         return view('monitoring.gis-overview', compact(
             'total','validated','forReview','pending','totalAreaHa',

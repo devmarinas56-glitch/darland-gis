@@ -9,7 +9,7 @@ class LandSurvey extends Model
     protected $fillable = [
         'lsn', 'original_owner', 'municipality', 'date_registered',
         'total_area', 'center_lat', 'center_lng', 'lot_count',
-        'notes', 'created_by',
+        'notes', 'created_by', 'status',
     ];
 
     public function lots()
@@ -28,5 +28,25 @@ class LandSurvey extends Model
     public function getAreaPerLotAttribute(): float
     {
         return $this->lot_count > 0 ? round($this->total_area / $this->lot_count, 2) : 0;
+    }
+
+    /**
+     * Recalculate and update the status based on attachments.
+     * Called whenever attachments are added/removed.
+     */
+    public function updateStatus(): void
+    {
+        $attachmentCount = $this->lots()
+            ->join('survey_attachments', 'survey_lots.id', '=', 'survey_attachments.survey_lot_id')
+            ->count();
+
+        $status = 'pending';
+        if ($attachmentCount >= 2) {
+            $status = 'validated';
+        } elseif ($attachmentCount >= 1 || $this->updated_at->gt(now()->subDays(7))) {
+            $status = 'for_review';
+        }
+
+        $this->update(['status' => $status]);
     }
 }

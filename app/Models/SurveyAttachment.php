@@ -12,6 +12,22 @@ class SurveyAttachment extends Model
         'file_data', 'uploaded_by', 'remarks', 'needs_correction',
     ];
 
+    protected static function booted()
+    {
+        // Update survey status when attachments are created or deleted
+        static::created(function ($attachment) {
+            if ($attachment->land_survey_id) {
+                $attachment->survey->updateStatus();
+            }
+        });
+
+        static::deleted(function ($attachment) {
+            if ($attachment->land_survey_id) {
+                $attachment->survey->updateStatus();
+            }
+        });
+    }
+
     public function survey()
     {
         return $this->belongsTo(LandSurvey::class, 'land_survey_id');

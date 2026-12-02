@@ -130,10 +130,24 @@
 
         @media(max-width:1100px){.stat-row{grid-template-columns:repeat(2,1fr)}}
         @media(max-width:800px){.two-col{grid-template-columns:1fr}}
+
+        /* ── Loading overlay ── */
+        #loading-overlay{position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(26,61,26,0.95);z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;color:white;transition:opacity 0.3s}
+        #loading-overlay.hidden{opacity:0;pointer-events:none}
+        .loading-spinner{width:60px;height:60px;border:4px solid rgba(255,255,255,0.2);border-top-color:white;border-radius:50%;animation:spin 0.8s linear infinite;margin-bottom:20px}
+        @keyframes spin{to{transform:rotate(360deg)}}
+        .loading-text{font-size:16px;font-weight:600;margin-bottom:8px}
+        .loading-subtext{font-size:13px;color:rgba(255,255,255,0.7);text-align:center;max-width:400px;line-height:1.5}
     </style>
     @stack('styles')
 </head>
 <body>
+<!-- Loading overlay -->
+<div id="loading-overlay">
+    <div class="loading-spinner"></div>
+    <div class="loading-text">Loading Survey Data...</div>
+    <div class="loading-subtext">First load may take 5-10 seconds while retrieving all survey records. Subsequent loads will be instant.</div>
+</div>
 <aside class="sidebar">
     <div class="sb-brand">
         <div class="sb-brand-row">
@@ -196,6 +210,15 @@
         <div class="footnote">Illustrative Data &bull; UI Prototype Only</div>
     </div>
 </div>
+
+<script>
+// Hide loading overlay once page is fully loaded
+window.addEventListener('load', function() {
+    setTimeout(function() {
+        document.getElementById('loading-overlay').classList.add('hidden');
+    }, 300);
+});
+</script>
 @stack('scripts')
 </body>
 </html>
