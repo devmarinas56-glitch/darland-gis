@@ -101,6 +101,7 @@ Route::middleware(['auth'])->prefix('monitoring')->name('monitoring.')->group(fu
     Route::get('/reports',       [\App\Http\Controllers\MonitoringController::class, 'reports'])->name('reports');
     Route::get('/analytics',     [\App\Http\Controllers\MonitoringController::class, 'analytics'])->name('analytics');
     Route::get('/land-report',   [\App\Http\Controllers\MonitoringController::class, 'generateReport'])->name('land-report');
+    Route::get('/file-management', [\App\Http\Controllers\MonitoringController::class, 'fileManagement'])->name('file-management');
 });
 // Registration disabled — admin creates accounts
 // Route::get('/register', ...)

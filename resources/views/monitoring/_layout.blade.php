@@ -174,12 +174,16 @@
     </div>
 
     <div class="nav-menu">
+        <div class="sb-section-label" style="padding-top:8px">GIS</div>
         <a href="{{ route('monitoring.overview') }}"  class="nav-item {{ ($active??'')==='overview'  ? 'active' : '' }}"><i class="fas fa-chart-pie"></i> GIS Overview</a>
         <a href="{{ route('monitoring.parcels') }}"   class="nav-item {{ ($active??'')==='parcels'   ? 'active' : '' }}"><i class="fas fa-map"></i> Land Parcel Monitoring</a>
         <a href="{{ route('monitoring.activity') }}"  class="nav-item {{ ($active??'')==='activity'  ? 'active' : '' }}"><i class="fas fa-history"></i> GIS Activity History</a>
         <a href="{{ route('monitoring.reports') }}"   class="nav-item {{ ($active??'')==='reports'   ? 'active' : '' }}"><i class="fas fa-chart-bar"></i> GIS Reports</a>
         <a href="{{ route('monitoring.land-report') }}" class="nav-item {{ ($active??'')==='land-report' ? 'active' : '' }}"><i class="fas fa-file-alt"></i> Generate Land Report</a>
         <a href="{{ route('monitoring.analytics') }}" class="nav-item {{ ($active??'')==='analytics' ? 'active' : '' }}"><i class="fas fa-chart-line"></i> Analytics</a>
+
+        <div class="sb-section-label" style="padding-top:14px">File Management</div>
+        <a href="{{ route('monitoring.file-management') }}" class="nav-item {{ ($active??'')==='file-management' ? 'active' : '' }}" style="{{ ($active??'')==='file-management' ? '' : 'border-left-color:#1565c0' }}"><i class="fas fa-folder-open" style="color:{{ ($active??'')==='file-management' ? 'inherit' : '#4d8de8' }}"></i> FM Monitoring</a>
     </div>
 
     <div class="sb-footer">

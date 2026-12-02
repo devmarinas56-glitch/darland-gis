@@ -131,23 +131,23 @@ class MonitoringController extends Controller
                 ];
             });
 
-        // File Management summary (separate system, fetched over HTTP, cached 60s)
-        $fmStats = $this->getFmStats();
-
+        // File Management summary is on its own page at /monitoring/file-management
         return view('monitoring.gis-overview', compact(
             'total','validated','forReview','pending','totalAreaHa',
-            'municipalities','recentActivity','byMuni','fmStats'
+            'municipalities','recentActivity','byMuni'
         ));
     }
 
-    // ── Fetch File Management stats over HTTP (fast, cached) ─────
-    private function getFmStats(): ?array
+    // ── File Management Monitoring page ──────────────────────────
+    public function fileManagement()
     {
-        return cache()->remember('fm_summary', 60, function () {
+        $this->requireMonitoring();
+
+        $fmStats = cache()->remember('fm_summary', 60, function () {
             try {
                 $token = env('FM_SUMMARY_TOKEN', 'dar-monitoring-2024-xk92m');
                 $url = 'https://dar-file-management-system.onrender.com/api/monitoring-summary?token=' . urlencode($token);
-                $ctx = stream_context_create(['http' => ['timeout' => 4]]);
+                $ctx = stream_context_create(['http' => ['timeout' => 6]]);
                 $body = @file_get_contents($url, false, $ctx);
                 if ($body === false) return null;
                 $data = json_decode($body, true);
@@ -156,6 +156,8 @@ class MonitoringController extends Controller
                 return null;
             }
         });
+
+        return view('monitoring.fm-overview', compact('fmStats'));
     }
 
     // ── Land Parcel Monitoring ────────────────────────────────────
