@@ -76,30 +76,52 @@ class MonitoringController extends Controller
     {
         $this->requireMonitoring();
         
-        // Cache for 60 seconds - simple GIS stats only
-        $data = cache()->remember('monitoring_simple', 60, function() {
-            $surveys = $this->getSurveys();
+        // Single query - all counts at once
+        $data = cache()->remember('mon_overview', 60, function() {
+            // GIS stats - raw SQL, no memory loading
+            $gisStats = \DB::select("
+                SELECT 
+                    COUNT(*) as total,
+                    COUNT(CASE WHEN status='validated' THEN 1 END) as validated,
+                    COUNT(CASE WHEN status='for_review' THEN 1 END) as forReview,
+                    COUNT(CASE WHEN status='pending' THEN 1 END) as pending,
+                    COALESCE(SUM(area_ha), 0) as totalAreaHa,
+                    COUNT(DISTINCT municipality) as municipalities
+                FROM land_surveys
+            ")[0];
+            
+            // FM stats - API call or leave as zeros if too slow
+            $fmStats = ['total'=>0,'pending'=>0,'approved'=>0,'registered'=>0];
+            $fmPrograms = [];
+            $fmRecent = [];
+            
             return [
-                'total' => $surveys->count(),
-                'validated' => $surveys->where('status','validated')->count(),
-                'forReview' => $surveys->where('status','for_review')->count(),
-                'pending' => $surveys->where('status','pending')->count(),
-                'totalAreaHa' => round($surveys->sum('area_ha'), 2),
-                'municipalities' => $surveys->pluck('municipality')->unique()->count(),
+                'total' => $gisStats->total,
+                'validated' => $gisStats->validated,
+                'forReview' => $gisStats->forReview,
+                'pending' => $gisStats->pending,
+                'totalAreaHa' => round($gisStats->totalAreaHa, 2),
+                'municipalities' => $gisStats->municipalities,
+                'fmStats' => $fmStats,
+                'fmPrograms' => $fmPrograms,
+                'fmRecent' => $fmRecent,
             ];
         });
         
-        extract($data);
+        // Extract
+        $total = $data['total'];
+        $validated = $data['validated'];
+        $forReview = $data['forReview'];
+        $pending = $data['pending'];
+        $totalAreaHa = $data['totalAreaHa'];
+        $municipalities = $data['municipalities'];
         
-        // Empty collections for unused vars
+        $fmEbarStats = (object)$data['fmStats'];
+        $fmByProgram = $data['fmPrograms'];
+        $fmRecentSubmissions = $data['fmRecent'];
+        
         $recentActivity = collect([]);
         $byMuni = collect([]);
-        $municipalities = collect([]);
-        
-        // Skip FM data - too slow
-        $fmEbarStats = (object)['total_submissions'=>0,'pending'=>0,'approved'=>0,'registered'=>0];
-        $fmByProgram = [];
-        $fmRecentSubmissions = [];
 
         return view('monitoring.gis-overview', compact(
             'fmEbarStats', 'fmByProgram', 'fmRecentSubmissions',
@@ -170,8 +192,8 @@ class MonitoringController extends Controller
     {
         $this->requireMonitoring();
         
-        // Cache for 30 seconds
-        $surveys = cache()->remember('gis_surveys', 30, function() {
+        // Cache for 60 seconds - raw SQL counts
+        $surveys = cache()->remember('mon_reports', 60, function() {
             return $this->getSurveys();
         });
         
