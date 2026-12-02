@@ -76,77 +76,46 @@ class MonitoringController extends Controller
     {
         $this->requireMonitoring();
         
-        // === FILE MANAGEMENT DATA ===
-        // Get FM E-BAR stats from FM database
-        $fmEbarStats = cache()->remember('gis_fm_ebar_stats', 30, function() {
+        // Cache everything for 60 seconds - maximum speed
+        $data = cache()->remember('monitoring_all_data', 60, function() {
+            // === FILE MANAGEMENT - simple counts only ===
+            $fmEbarStats = (object)['total_submissions'=>0,'pending'=>0,'approved'=>0,'registered'=>0];
+            $fmByProgram = [];
+            $fmRecentSubmissions = [];
+            
             try {
                 $fmDb = \DB::connection('pgsql_fm');
-                return $fmDb->select("
-                    SELECT 
-                        COUNT(*) as total_submissions,
-                        COUNT(CASE WHEN status = 'submitted' THEN 1 END) as pending,
-                        COUNT(CASE WHEN status = 'approved' THEN 1 END) as approved,
-                        COUNT(CASE WHEN registered_at IS NOT NULL THEN 1 END) as registered
-                    FROM ebar_submissions
-                ")[0] ?? (object)['total_submissions'=>0,'pending'=>0,'approved'=>0,'registered'=>0];
-            } catch(\Exception $e) {
-                return (object)['total_submissions'=>0,'pending'=>0,'approved'=>0,'registered'=>0];
-            }
+                $fmEbarStats = $fmDb->select("SELECT COUNT(*) as total_submissions, COUNT(CASE WHEN status='submitted' THEN 1 END) as pending, COUNT(CASE WHEN status='approved' THEN 1 END) as approved, COUNT(CASE WHEN registered_at IS NOT NULL THEN 1 END) as registered FROM ebar_submissions")[0];
+                $fmByProgram = $fmDb->select("SELECT program, COUNT(*) as total FROM ebar_submissions GROUP BY program");
+                $fmRecentSubmissions = $fmDb->select("SELECT e.program, e.year, e.quarter, e.status, e.submitted_at, u.name as user_name, u.role FROM ebar_submissions e JOIN users u ON e.user_id = u.id ORDER BY e.submitted_at DESC LIMIT 5");
+            } catch(\Exception $e) {}
+            
+            // === GIS - simple counts ===
+            $surveys = $this->getSurveys();
+            return [
+                'fmEbarStats' => $fmEbarStats,
+                'fmByProgram' => $fmByProgram,
+                'fmRecentSubmissions' => $fmRecentSubmissions,
+                'total' => $surveys->count(),
+                'validated' => $surveys->where('status','validated')->count(),
+                'forReview' => $surveys->where('status','for_review')->count(),
+                'pending' => $surveys->where('status','pending')->count(),
+                'totalAreaHa' => $surveys->sum('area_ha'),
+                'municipalities' => $surveys->pluck('municipality')->unique()->count(),
+            ];
         });
         
-        $fmByProgram = cache()->remember('gis_fm_by_program', 30, function() {
-            try {
-                $fmDb = \DB::connection('pgsql_fm');
-                return $fmDb->select("
-                    SELECT program, COUNT(*) as total
-                    FROM ebar_submissions
-                    GROUP BY program
-                    ORDER BY program
-                ");
-            } catch(\Exception $e) {
-                return [];
-            }
-        });
+        // Extract cached data
+        extract($data);
         
-        $fmRecentSubmissions = cache()->remember('gis_fm_recent', 15, function() {
-            try {
-                $fmDb = \DB::connection('pgsql_fm');
-                return $fmDb->select("
-                    SELECT e.id, e.program, e.year, e.quarter, e.status, e.submitted_at, u.name as user_name, u.role
-                    FROM ebar_submissions e
-                    JOIN users u ON e.user_id = u.id
-                    ORDER BY e.submitted_at DESC
-                    LIMIT 5
-                ");
-            } catch(\Exception $e) {
-                return [];
-            }
-        });
-        
-        // === GIS DATA ===
-        $surveys     = $this->getSurveys();
-        $total       = $surveys->count();
-        $validated   = $surveys->where('status', 'validated')->count();
-        $forReview   = $surveys->where('status', 'for_review')->count();
-        $pending     = $surveys->where('status', 'pending')->count();
-        $totalAreaHa = $surveys->sum('area_ha');
-        $municipalities = $surveys->pluck('municipality')->unique()->sort()->values();
-
-        // Recent activity (last 10 updated)
-        $recentActivity = $surveys->sortByDesc('updated_at')->take(10);
-
-        // Status breakdown by municipality
-        $byMuni = $surveys->groupBy('municipality')->map(fn($g) => [
-            'municipality' => $g->first()->municipality,
-            'total'        => $g->count(),
-            'validated'    => $g->where('status','validated')->count(),
-            'for_review'   => $g->where('status','for_review')->count(),
-            'pending'      => $g->where('status','pending')->count(),
-        ])->values()->sortByDesc('total');
+        // Skip recent activity and municipality breakdown - too slow
+        $recentActivity = collect([]);
+        $byMuni = collect([]);
+        $municipalities = collect([]);
 
         return view('monitoring.gis-overview', compact(
             'fmEbarStats', 'fmByProgram', 'fmRecentSubmissions',
-            'surveys','total','validated','forReview','pending','totalAreaHa',
+            'total','validated','forReview','pending','totalAreaHa',
             'municipalities','recentActivity','byMuni'
         ));
     }
