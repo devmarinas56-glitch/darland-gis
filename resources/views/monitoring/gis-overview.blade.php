@@ -2,6 +2,43 @@
 @extends('monitoring._layout')
 @section('content')
 
+{{-- ── File Management summary (separate system, same manager) — ON TOP ── --}}
+<div class="card" style="margin-bottom:20px;border-top:3px solid #1565c0">
+    <div class="card-hdr">
+        <div class="card-hdr-title"><i class="fas fa-folder-open" style="color:#1565c0;margin-right:7px"></i>File Management Monitoring</div>
+        <a href="https://dar-file-management-system.onrender.com/monitoring" target="_blank" style="font-size:12px;color:#1565c0;text-decoration:none;font-weight:600">Open FM Monitoring →</a>
+    </div>
+    @if($fmStats)
+    <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:14px;padding:16px 20px">
+        <div style="text-align:center;padding:10px;background:#f8fbff;border-radius:8px">
+            <div style="font-size:22px;font-weight:800;color:#111">{{ $fmStats['total_reports'] }}</div>
+            <div style="font-size:10.5px;color:#aaa;text-transform:uppercase;font-weight:700;margin-top:3px">Total E-BAR Reports</div>
+        </div>
+        <div style="text-align:center;padding:10px;background:#e8f5e9;border-radius:8px">
+            <div style="font-size:22px;font-weight:800;color:#2e7d32">{{ $fmStats['approved'] }}</div>
+            <div style="font-size:10.5px;color:#aaa;text-transform:uppercase;font-weight:700;margin-top:3px">Approved</div>
+        </div>
+        <div style="text-align:center;padding:10px;background:#e3eeff;border-radius:8px">
+            <div style="font-size:22px;font-weight:800;color:#1565c0">{{ $fmStats['submitted'] }}</div>
+            <div style="font-size:10.5px;color:#aaa;text-transform:uppercase;font-weight:700;margin-top:3px">Submitted</div>
+        </div>
+        <div style="text-align:center;padding:10px;background:#fff3e0;border-radius:8px">
+            <div style="font-size:22px;font-weight:800;color:#e65100">{{ $fmStats['returned'] }}</div>
+            <div style="font-size:10.5px;color:#aaa;text-transform:uppercase;font-weight:700;margin-top:3px">Returned</div>
+        </div>
+        <div style="text-align:center;padding:10px;background:#fafafa;border-radius:8px">
+            <div style="font-size:22px;font-weight:800;color:#111">{{ $fmStats['total_files'] }}</div>
+            <div style="font-size:10.5px;color:#aaa;text-transform:uppercase;font-weight:700;margin-top:3px">Files Stored</div>
+        </div>
+    </div>
+    @else
+    <div style="padding:20px;text-align:center;color:#bbb;font-size:12.5px">
+        <i class="fas fa-plug" style="font-size:20px;display:block;margin-bottom:6px"></i>
+        File Management system is not responding. Stats will appear here once it is online.
+    </div>
+    @endif
+</div>
+
 {{-- ── Stat Cards ── --}}
 <div class="stat-row">
     <div class="stat-card blue">
@@ -40,43 +77,6 @@
         <div style="width:38px;height:38px;border-radius:9px;background:#fff3e0;display:flex;align-items:center;justify-content:center;font-size:17px;color:#e65100"><i class="fas fa-percentage"></i></div>
         <div><div style="font-size:11px;color:#aaa">Validation Rate</div><div style="font-size:18px;font-weight:800;color:#111">{{ $total > 0 ? round($validated/$total*100,1) : 0 }}%</div></div>
     </div>
-</div>
-
-{{-- ── File Management summary (separate system, same manager) ── --}}
-<div class="card" style="margin-bottom:20px">
-    <div class="card-hdr">
-        <div class="card-hdr-title"><i class="fas fa-folder-open" style="color:#1565c0;margin-right:7px"></i>File Management Monitoring</div>
-        <a href="https://dar-file-management-system.onrender.com/monitoring" target="_blank" style="font-size:12px;color:#1565c0;text-decoration:none;font-weight:600">Open FM Monitoring →</a>
-    </div>
-    @if($fmStats)
-    <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:14px;padding:16px 20px">
-        <div style="text-align:center;padding:10px;background:#f8fbff;border-radius:8px">
-            <div style="font-size:22px;font-weight:800;color:#111">{{ $fmStats['total_reports'] }}</div>
-            <div style="font-size:10.5px;color:#aaa;text-transform:uppercase;font-weight:700;margin-top:3px">Total E-BAR Reports</div>
-        </div>
-        <div style="text-align:center;padding:10px;background:#e8f5e9;border-radius:8px">
-            <div style="font-size:22px;font-weight:800;color:#2e7d32">{{ $fmStats['approved'] }}</div>
-            <div style="font-size:10.5px;color:#aaa;text-transform:uppercase;font-weight:700;margin-top:3px">Approved</div>
-        </div>
-        <div style="text-align:center;padding:10px;background:#e3eeff;border-radius:8px">
-            <div style="font-size:22px;font-weight:800;color:#1565c0">{{ $fmStats['submitted'] }}</div>
-            <div style="font-size:10.5px;color:#aaa;text-transform:uppercase;font-weight:700;margin-top:3px">Submitted</div>
-        </div>
-        <div style="text-align:center;padding:10px;background:#fff3e0;border-radius:8px">
-            <div style="font-size:22px;font-weight:800;color:#e65100">{{ $fmStats['returned'] }}</div>
-            <div style="font-size:10.5px;color:#aaa;text-transform:uppercase;font-weight:700;margin-top:3px">Returned</div>
-        </div>
-        <div style="text-align:center;padding:10px;background:#fafafa;border-radius:8px">
-            <div style="font-size:22px;font-weight:800;color:#111">{{ $fmStats['total_files'] }}</div>
-            <div style="font-size:10.5px;color:#aaa;text-transform:uppercase;font-weight:700;margin-top:3px">Files Stored</div>
-        </div>
-    </div>
-    @else
-    <div style="padding:20px;text-align:center;color:#bbb;font-size:12.5px">
-        <i class="fas fa-plug" style="font-size:20px;display:block;margin-bottom:6px"></i>
-        File Management system is not responding. Stats will appear here once it is online.
-    </div>
-    @endif
 </div>
 
 {{-- ── Municipality status breakdown ── --}}
