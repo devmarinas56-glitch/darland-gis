@@ -162,7 +162,12 @@ class MonitoringController extends Controller
     public function reports()
     {
         $this->requireMonitoring();
-        $surveys   = $this->getSurveys();
+        
+        // Cache for 30 seconds
+        $surveys = cache()->remember('gis_surveys', 30, function() {
+            return $this->getSurveys();
+        });
+        
         $total     = $surveys->count();
         $validated = $surveys->where('status','validated')->count();
         $forReview = $surveys->where('status','for_review')->count();
