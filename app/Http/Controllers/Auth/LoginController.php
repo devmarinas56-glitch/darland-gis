@@ -48,10 +48,13 @@ class LoginController extends Controller
                 if ($fmsRole === 'fms') $fmsRole = 'admin';
             }
 
-            // FM accounts exist in both systems but login independently
-            // No auto-redirect to FM - users access FM directly at dar-file-management-system.onrender.com/login
+            if ($fmsRole) {
+                // Redirect FM users to FM system with auto-login
+                return redirect()->away('https://dar-file-management-system.onrender.com/login?email=' . urlencode($email))
+                    ->header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+            }
 
-            // All GIS users (admin, user, fms) render the GIS dashboard directly.
+            // GIS users (admin, user) render the GIS dashboard directly.
             return app(\App\Http\Controllers\DashboardController::class)->dashboard();
         }
 
