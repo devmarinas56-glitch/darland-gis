@@ -158,30 +158,237 @@ class MonitoringController extends Controller
         return view('monitoring.fm-overview', compact('fmStats'));
     }
 
-    // ── FM pages — all fetch from FM API ─────────────────────────
-    private function fetchFm(string $page): ?array
+    // ── FM pages — read directly from FM database ────────────────
+    private function fmDb() { return \DB::connection('fm_pgsql'); }
+
+    public function fmOverview()
     {
-        return cache()->remember('fm_page_' . $page, 60, function () use ($page) {
-            try {
-                $token = env('FM_SUMMARY_TOKEN', 'dar-monitoring-2024-xk92m');
-                $url   = 'https://dar-file-management-system.onrender.com/api/monitoring-summary?token=' . urlencode($token) . '&page=' . $page;
-                $ctx   = stream_context_create(['http' => ['timeout' => 6]]);
-                $body  = @file_get_contents($url, false, $ctx);
-                if ($body === false) return null;
-                $data  = json_decode($body, true);
-                return is_array($data) ? $data : null;
-            } catch (\Throwable $e) {
-                return null;
-            }
+        $this->requireMonitoring();
+        $db = $this->fmDb();
+
+        $stats = cache()->remember('fm_stats', 60, function() use ($db) {
+            $counts = $db->select("SELECT COUNT(*) as total_reports,
+                COUNT(CASE WHEN status='approved' THEN 1 END) as approved,
+                COUNT(CASE WHEN status='submitted' THEN 1 END) as submitted,
+                COUNT(CASE WHEN status='returned' THEN 1 END) as returned,
+                COUNT(CASE WHEN status='reviewed' THEN 1 END) as reviewed
+                FROM reports");
+            $r = $counts[0];
+            return [
+                'totalReports' => (int)$r->total_reports,
+                'approved'     => (int)$r->approved,
+                'submitted'    => (int)$r->submitted,
+                'returned'     => (int)$r->returned,
+                'totalFiles'   => (int)$db->table('report_files')->count(),
+                'totalDocs'    => (int)$db->table('admin_documents')->count(),
+                'totalTemplates' => (int)$db->table('department_templates')->count(),
+                'totalUsers'   => (int)$db->table('users')->whereNotIn('role',['admin','monitoring'])->count(),
+                'completionRate' => 0,
+            ];
         });
+
+        $byProgram = cache()->remember('fm_by_program', 60, fn() =>
+            collect($db->select("SELECT program, COUNT(*) as count FROM reports GROUP BY program"))
+                ->keyBy('program'));
+
+        $byStatus = cache()->remember('fm_by_status', 60, fn() =>
+            collect($db->select("SELECT status, COUNT(*) as count FROM reports GROUP BY status"))
+                ->keyBy('status'));
+
+        $recentReports = cache()->remember('fm_recent', 60, fn() =>
+            $db->table('reports')->join('users','users.id','=','reports.user_id')
+                ->select('reports.id','reports.program','reports.status','reports.created_at',
+                         'users.name as user_name','users.role as user_role')
+                ->latest('reports.created_at')->limit(5)->get()
+                ->map(function($r) {
+                    $labels = ['land_tenure'=>'Land Tenure (LTSP)','agrarian_justice'=>'Agrarian Justice (AJDP)','arb_development'=>'ARB Development (ARBDSP)'];
+                    $r->program_label = $labels[$r->program] ?? $r->program;
+                    $r->created_at = \Carbon\Carbon::parse($r->created_at);
+                    $r->user = (object)['name'=>$r->user_name,'role'=>$r->user_role];
+                    return $r;
+                }));
+
+        return view('monitoring.fm-overview', compact('stats','byProgram','byStatus','recentReports'));
     }
 
-    public function fmOverview()   { $this->requireMonitoring(); $fmStats = $this->fetchFm('overview');   return view('monitoring.fm-overview',   compact('fmStats')); }
-    public function fmFiles()      { $this->requireMonitoring(); $fmStats = $this->fetchFm('files');      return view('monitoring.fm-files',      compact('fmStats')); }
-    public function fmDocuments()  { $this->requireMonitoring(); $fmStats = $this->fetchFm('documents');  return view('monitoring.fm-documents',  compact('fmStats')); }
-    public function fmActivity()   { $this->requireMonitoring(); $fmStats = $this->fetchFm('activity');   return view('monitoring.fm-activity',   compact('fmStats')); }
-    public function fmReports()    { $this->requireMonitoring(); $fmStats = $this->fetchFm('reports');    return view('monitoring.fm-reports',    compact('fmStats')); }
-    public function fmSystem()     { $this->requireMonitoring(); $fmStats = $this->fetchFm('system');     return view('monitoring.fm-system',     compact('fmStats')); }
+    public function fmFiles()
+    {
+        $this->requireMonitoring();
+        $db = $this->fmDb();
+
+        $totalReports = $db->table('reports')->count();
+        $approved     = $db->table('reports')->where('status','approved')->count();
+        $submitted    = $db->table('reports')->where('status','submitted')->count();
+        $returned     = $db->table('reports')->where('status','returned')->count();
+
+        $reports = $db->table('reports')
+            ->join('users','users.id','=','reports.user_id')
+            ->select('reports.id','reports.program','reports.status',
+                     'reports.activity_date','reports.updated_at',
+                     'users.name as user_name','users.role as user_role')
+            ->latest('reports.updated_at')->get()
+            ->map(function($r) {
+                $labels = ['land_tenure'=>'Land Tenure (LTSP)','agrarian_justice'=>'Agrarian Justice (AJDP)','arb_development'=>'ARB Development (ARBDSP)'];
+                $r->program_label = $labels[$r->program] ?? $r->program;
+                $r->activity_date = $r->activity_date ? \Carbon\Carbon::parse($r->activity_date) : null;
+                $r->updated_at    = \Carbon\Carbon::parse($r->updated_at);
+                $r->user = (object)['name'=>$r->user_name,'role'=>$r->user_role];
+                return $r;
+            });
+
+        return view('monitoring.fm-files', compact('totalReports','approved','submitted','returned','reports'));
+    }
+
+    public function fmDocuments()
+    {
+        $this->requireMonitoring();
+        $db = $this->fmDb();
+
+        $totalDocs = $db->table('admin_documents')->count();
+        $approved  = $db->table('admin_documents')->where('status','approved')->count();
+        $reviewed  = $db->table('admin_documents')->where('status','reviewed')->count();
+        $pending   = $db->table('admin_documents')->where('status','pending')->count();
+
+        $documents = $db->table('admin_documents')->latest()->get()
+            ->map(function($d) {
+                $d->updated_at = \Carbon\Carbon::parse($d->updated_at);
+                $d->created_at = \Carbon\Carbon::parse($d->created_at);
+                return $d;
+            });
+
+        $templates = $db->table('department_templates')->latest()->get()
+            ->map(function($t) {
+                $t->created_at = \Carbon\Carbon::parse($t->created_at);
+                return $t;
+            });
+
+        return view('monitoring.fm-documents', compact('totalDocs','approved','reviewed','pending','documents','templates'));
+    }
+
+    public function fmActivity()
+    {
+        $this->requireMonitoring();
+        $db = $this->fmDb();
+
+        $recentReports = $db->table('reports')
+            ->join('users','users.id','=','reports.user_id')
+            ->select('reports.id','reports.status','reports.created_at','users.name','users.role')
+            ->latest('reports.created_at')->limit(30)->get();
+
+        $recentFiles = $db->table('report_files')
+            ->join('reports','reports.id','=','report_files.report_id')
+            ->join('users','users.id','=','reports.user_id')
+            ->select('report_files.id','report_files.created_at','users.name','users.role')
+            ->latest('report_files.created_at')->limit(20)->get();
+
+        $events = collect();
+        foreach ($recentReports as $r) {
+            $events->push(['time'=>\Carbon\Carbon::parse($r->created_at),'ref'=>'RPT-'.str_pad($r->id,3,'0',STR_PAD_LEFT),
+                'activity'=>'Report submitted','by'=>$r->name,'role'=>strtoupper($r->role),
+                'result'=>ucfirst($r->status),'status'=>$r->status]);
+        }
+        foreach ($recentFiles as $f) {
+            $events->push(['time'=>\Carbon\Carbon::parse($f->created_at),'ref'=>'DOC-'.str_pad($f->id,3,'0',STR_PAD_LEFT),
+                'activity'=>'Document uploaded','by'=>$f->name,'role'=>strtoupper($f->role),
+                'result'=>'Recorded','status'=>'recorded']);
+        }
+        $activity = $events->sortByDesc('time')->take(50)->values();
+
+        $recentEventsCount   = $activity->count();
+        $fileUploadsCount    = $recentFiles->count();
+        $documentEventsCount = $db->table('admin_documents')->count();
+        $completedReviewCount = $db->table('reports')->where('status','approved')->count();
+
+        return view('monitoring.fm-activity', compact('activity','recentEventsCount','fileUploadsCount','documentEventsCount','completedReviewCount'));
+    }
+
+    public function fmReports()
+    {
+        $this->requireMonitoring();
+        $db = $this->fmDb();
+
+        $totalReports   = $db->table('reports')->count();
+        $approved       = $db->table('reports')->where('status','approved')->count();
+        $submitted      = $db->table('reports')->where('status','submitted')->count();
+        $returned       = $db->table('reports')->where('status','returned')->count();
+        $reviewed       = $db->table('reports')->where('status','reviewed')->count();
+        $completionRate = $totalReports > 0 ? round($approved/$totalReports*100,1) : 0;
+
+        $programMap    = ['ltsp'=>'land_tenure','ajdp'=>'agrarian_justice','arbdsp'=>'arb_development'];
+        $programLabels = ['land_tenure'=>'Land Tenure Security Program (LTSP)','agrarian_justice'=>'Agrarian Justice Delivery Program (AJDP)','arb_development'=>'ARB Development Services Program (ARBDSP)'];
+
+        $monthsTracked = max(1, (int)$db->table('reports')->selectRaw("COUNT(DISTINCT TO_CHAR(activity_date,'YYYY-MM')) as cnt")->value('cnt'));
+
+        $mpis = [];
+        foreach ($programMap as $role => $program) {
+            $staffCount = $db->table('users')->where('role',$role)->count();
+            $target     = max($staffCount * $monthsTracked, 1);
+            $actual     = $db->table('reports')->where('program',$program)->where('status','approved')->count();
+            $pending    = $db->table('reports')->where('program',$program)->whereIn('status',['submitted','reviewed'])->count();
+            $ret        = $db->table('reports')->where('program',$program)->where('status','returned')->count();
+            $total      = $db->table('reports')->where('program',$program)->count();
+            $rate       = $total > 0 ? round($actual/$total*100,1) : 0;
+            $mpis[$role] = ['program'=>$programLabels[$program],'short'=>strtoupper($role),
+                'target'=>$target,'target_manual'=>false,'target_notes'=>null,
+                'actual'=>$actual,'total'=>$total,'pending'=>$pending,'returned'=>$ret,
+                'rate'=>$rate,'staff'=>$staffCount,'months'=>$monthsTracked];
+        }
+
+        $monthly = collect($db->select("SELECT TO_CHAR(activity_date,'YYYY-MM') as ym,
+            TO_CHAR(activity_date,'Mon YYYY') as period, DATE_TRUNC('month',activity_date) as month_start,
+            count(*) as total,
+            sum(case when status='approved' then 1 else 0 end) as completed,
+            sum(case when status IN ('submitted','reviewed') then 1 else 0 end) as pending_count,
+            sum(case when status='returned' then 1 else 0 end) as returned_count
+            FROM reports GROUP BY TO_CHAR(activity_date,'YYYY-MM'), TO_CHAR(activity_date,'Mon YYYY'), DATE_TRUNC('month',activity_date)
+            ORDER BY month_start DESC LIMIT 12"));
+
+        $availableYears = $db->table('reports')->selectRaw("EXTRACT(YEAR FROM activity_date)::int as yr")
+            ->groupByRaw("EXTRACT(YEAR FROM activity_date)")->orderByDesc('yr')->pluck('yr')->toArray();
+        if (empty($availableYears)) $availableYears = [now()->year];
+
+        $totalTarget = array_sum(array_column($mpis,'target'));
+        $totalActual = array_sum(array_column($mpis,'actual'));
+        $officeRate  = $totalTarget > 0 ? round($totalActual/$totalTarget*100,1) : 0;
+        $totalDocs   = $db->table('admin_documents')->count();
+        $totalDocsVf = $db->table('admin_documents')->where('status','approved')->count();
+
+        return view('monitoring.fm-reports', compact('totalReports','approved','submitted','returned','reviewed',
+            'completionRate','mpis','monthly','availableYears','officeRate','totalTarget','totalActual',
+            'totalDocs','totalDocsVf','programLabels'));
+    }
+
+    public function fmSystem()
+    {
+        $this->requireMonitoring();
+        $db = $this->fmDb();
+
+        $counts = $db->select("SELECT COUNT(*) as total_reports,
+            COUNT(CASE WHEN status='approved' THEN 1 END) as approved,
+            COUNT(CASE WHEN status='submitted' THEN 1 END) as submitted,
+            COUNT(CASE WHEN status='returned' THEN 1 END) as returned
+            FROM reports");
+        $r = $counts[0];
+        $stats = [
+            'totalReports' => (int)$r->total_reports, 'approved' => (int)$r->approved,
+            'submitted'    => (int)$r->submitted,     'returned'  => (int)$r->returned,
+            'totalFiles'   => (int)$db->table('report_files')->count(),
+            'totalDocs'    => (int)$db->table('admin_documents')->count(),
+            'totalTemplates' => (int)$db->table('department_templates')->count(),
+            'totalUsers'   => (int)$db->table('users')->whereNotIn('role',['admin','monitoring'])->count(),
+            'completionRate' => 0,
+        ];
+
+        $users = $db->table('users')->where('role','!=','monitoring')
+            ->get(['id','name','role','email','last_activity'])
+            ->map(function($u) {
+                $u->last_activity = $u->last_activity ? \Carbon\Carbon::parse($u->last_activity) : null;
+                $u->role = $u->role; // keep as-is
+                return $u;
+            });
+
+        return view('monitoring.fm-system', compact('stats','users'));
+    }
 
     // ── Land Parcel Monitoring ────────────────────────────────────
     public function parcels()

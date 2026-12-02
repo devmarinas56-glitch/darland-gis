@@ -39,6 +39,25 @@ return [
             ],
         ],
 
+        // ── File Management System DB (read-only monitoring) ──────
+        'fm_pgsql' => [
+            'driver'         => 'pgsql',
+            'url'            => null,
+            'host'           => env('FM_DB_HOST', 'ep-hidden-breeze-b36x2m5f.c-4.ap-southeast-1.aws.neon.tech'),
+            'port'           => env('FM_DB_PORT', '5432'),
+            'database'       => env('FM_DB_DATABASE', 'neondb'),
+            'username'       => env('FM_DB_USERNAME', 'neondb_owner'),
+            'password'       => env('FM_DB_PASSWORD', 'npg_vaeTHSG0UXk3'),
+            'charset'        => 'utf8',
+            'prefix'         => '',
+            'prefix_indexes' => true,
+            'search_path'    => 'public',
+            'sslmode'        => 'require',
+            'options'        => [
+                \PDO::ATTR_PERSISTENT => false,
+            ],
+        ],
+
         'mysql' => [
             'driver' => 'mysql',
             'url' => env('DB_URL'),
