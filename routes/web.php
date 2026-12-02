@@ -126,7 +126,13 @@ Route::middleware(['auth'])->prefix('monitoring')->name('monitoring.')->group(fu
     Route::get('/reports',       [\App\Http\Controllers\MonitoringController::class, 'reports'])->name('reports');
     Route::get('/analytics',     [\App\Http\Controllers\MonitoringController::class, 'analytics'])->name('analytics');
     Route::get('/land-report',   [\App\Http\Controllers\MonitoringController::class, 'generateReport'])->name('land-report');
-    Route::get('/file-management', [\App\Http\Controllers\MonitoringController::class, 'fileManagement'])->name('file-management');
+    Route::get('/file-management',  [\App\Http\Controllers\MonitoringController::class, 'fileManagement'])->name('file-management');
+    Route::get('/fm-overview',      [\App\Http\Controllers\MonitoringController::class, 'fmOverview'])->name('fm-overview');
+    Route::get('/fm-files',         [\App\Http\Controllers\MonitoringController::class, 'fmFiles'])->name('fm-files');
+    Route::get('/fm-documents',     [\App\Http\Controllers\MonitoringController::class, 'fmDocuments'])->name('fm-documents');
+    Route::get('/fm-activity',      [\App\Http\Controllers\MonitoringController::class, 'fmActivity'])->name('fm-activity');
+    Route::get('/fm-reports',       [\App\Http\Controllers\MonitoringController::class, 'fmReports'])->name('fm-reports');
+    Route::get('/fm-system',        [\App\Http\Controllers\MonitoringController::class, 'fmSystem'])->name('fm-system');
 });
 // Registration disabled — admin creates accounts
 // Route::get('/register', ...)

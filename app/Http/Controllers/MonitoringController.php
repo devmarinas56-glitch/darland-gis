@@ -142,7 +142,6 @@ class MonitoringController extends Controller
     public function fileManagement()
     {
         $this->requireMonitoring();
-
         $fmStats = cache()->remember('fm_summary', 60, function () {
             try {
                 $token = env('FM_SUMMARY_TOKEN', 'dar-monitoring-2024-xk92m');
@@ -156,9 +155,33 @@ class MonitoringController extends Controller
                 return null;
             }
         });
-
         return view('monitoring.fm-overview', compact('fmStats'));
     }
+
+    // ── FM pages — all fetch from FM API ─────────────────────────
+    private function fetchFm(string $page): ?array
+    {
+        return cache()->remember('fm_page_' . $page, 60, function () use ($page) {
+            try {
+                $token = env('FM_SUMMARY_TOKEN', 'dar-monitoring-2024-xk92m');
+                $url   = 'https://dar-file-management-system.onrender.com/api/monitoring-summary?token=' . urlencode($token) . '&page=' . $page;
+                $ctx   = stream_context_create(['http' => ['timeout' => 6]]);
+                $body  = @file_get_contents($url, false, $ctx);
+                if ($body === false) return null;
+                $data  = json_decode($body, true);
+                return is_array($data) ? $data : null;
+            } catch (\Throwable $e) {
+                return null;
+            }
+        });
+    }
+
+    public function fmOverview()   { $this->requireMonitoring(); $fmStats = $this->fetchFm('overview');   return view('monitoring.fm-overview',   compact('fmStats')); }
+    public function fmFiles()      { $this->requireMonitoring(); $fmStats = $this->fetchFm('files');      return view('monitoring.fm-files',      compact('fmStats')); }
+    public function fmDocuments()  { $this->requireMonitoring(); $fmStats = $this->fetchFm('documents');  return view('monitoring.fm-documents',  compact('fmStats')); }
+    public function fmActivity()   { $this->requireMonitoring(); $fmStats = $this->fetchFm('activity');   return view('monitoring.fm-activity',   compact('fmStats')); }
+    public function fmReports()    { $this->requireMonitoring(); $fmStats = $this->fetchFm('reports');    return view('monitoring.fm-reports',    compact('fmStats')); }
+    public function fmSystem()     { $this->requireMonitoring(); $fmStats = $this->fetchFm('system');     return view('monitoring.fm-system',     compact('fmStats')); }
 
     // ── Land Parcel Monitoring ────────────────────────────────────
     public function parcels()

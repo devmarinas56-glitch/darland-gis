@@ -161,22 +161,19 @@
 
     <div class="sb-workspace-label">Monitoring Workspace</div>
 
-    <!-- System switcher -->
-    <div class="sb-section-label">File Management</div>
-    @php
-        $fmToken = hash_hmac('sha256', 'monitoring|' . now()->timestamp, env('MONITORING_AUTO_LOGIN_SECRET', ''));
-        $fmTs    = now()->timestamp;
-        $fmUrl   = 'https://dar-file-management-system.onrender.com/monitoring/auto-login?token=' . $fmToken . '&ts=' . $fmTs;
-    @endphp
+    @php $isFm = in_array($active??'', ['fm-overview','fm-files','fm-documents','fm-activity','fm-reports','fm-system']); @endphp
+
+    <!-- System switcher chips -->
+    <div class="sb-section-label">Systems</div>
     <div class="sys-chips">
-        <a href="{{ $fmUrl }}" class="sys-chip inactive">
+        <div id="chip-fm"  onclick="switchTo('fm')"  class="sys-chip {{ $isFm ? 'active' : 'inactive' }}" style="cursor:pointer">
             <i class="fas fa-folder-open"></i>
             <div>
                 <div>File Management</div>
                 <div class="sys-chip-sub">Files, documents, reports</div>
             </div>
-        </a>
-        <div class="sys-chip active">
+        </div>
+        <div id="chip-gis" onclick="switchTo('gis')" class="sys-chip {{ !$isFm ? 'active' : 'inactive' }}" style="cursor:pointer">
             <i class="fas fa-map-marked-alt"></i>
             <div>
                 <div>GIS Monitoring</div>
@@ -186,13 +183,24 @@
     </div>
 
     <div class="nav-menu">
-        <div class="sb-section-label" style="padding-top:8px">GIS</div>
-        <a href="{{ route('monitoring.overview') }}"  class="nav-item {{ ($active??'')==='overview'  ? 'active' : '' }}"><i class="fas fa-chart-pie"></i> GIS Overview</a>
-        <a href="{{ route('monitoring.parcels') }}"   class="nav-item {{ ($active??'')==='parcels'   ? 'active' : '' }}"><i class="fas fa-map"></i> Land Parcel Monitoring</a>
-        <a href="{{ route('monitoring.activity') }}"  class="nav-item {{ ($active??'')==='activity'  ? 'active' : '' }}"><i class="fas fa-history"></i> GIS Activity History</a>
-        <a href="{{ route('monitoring.reports') }}"   class="nav-item {{ ($active??'')==='reports'   ? 'active' : '' }}"><i class="fas fa-chart-bar"></i> GIS Reports</a>
-        <a href="{{ route('monitoring.land-report') }}" class="nav-item {{ ($active??'')==='land-report' ? 'active' : '' }}"><i class="fas fa-file-alt"></i> Generate Land Report</a>
-        <a href="{{ route('monitoring.analytics') }}" class="nav-item {{ ($active??'')==='analytics' ? 'active' : '' }}"><i class="fas fa-chart-line"></i> Analytics</a>
+        <!-- FM nav -->
+        <div id="nav-fm" style="{{ $isFm ? '' : 'display:none' }}">
+            <a href="{{ route('monitoring.fm-overview') }}"   class="nav-item {{ ($active??'')==='fm-overview'   ? 'active' : '' }}"><i class="fas fa-chart-pie"></i> File Mgt Overview</a>
+            <a href="{{ route('monitoring.fm-files') }}"      class="nav-item {{ ($active??'')==='fm-files'      ? 'active' : '' }}"><i class="fas fa-file-alt"></i> File Monitoring</a>
+            <a href="{{ route('monitoring.fm-documents') }}"  class="nav-item {{ ($active??'')==='fm-documents'  ? 'active' : '' }}"><i class="fas fa-folder"></i> Documents</a>
+            <a href="{{ route('monitoring.fm-activity') }}"   class="nav-item {{ ($active??'')==='fm-activity'   ? 'active' : '' }}"><i class="fas fa-history"></i> Activity History</a>
+            <a href="{{ route('monitoring.fm-reports') }}"    class="nav-item {{ ($active??'')==='fm-reports'    ? 'active' : '' }}"><i class="fas fa-tachometer-alt"></i> Reports</a>
+            <a href="{{ route('monitoring.fm-system') }}"     class="nav-item {{ ($active??'')==='fm-system'     ? 'active' : '' }}"><i class="fas fa-info-circle"></i> System Information</a>
+        </div>
+        <!-- GIS nav -->
+        <div id="nav-gis" style="{{ !$isFm ? '' : 'display:none' }}">
+            <a href="{{ route('monitoring.overview') }}"    class="nav-item {{ ($active??'')==='overview'    ? 'active' : '' }}"><i class="fas fa-chart-pie"></i> GIS Overview</a>
+            <a href="{{ route('monitoring.parcels') }}"     class="nav-item {{ ($active??'')==='parcels'     ? 'active' : '' }}"><i class="fas fa-map"></i> Land Parcel Monitoring</a>
+            <a href="{{ route('monitoring.activity') }}"    class="nav-item {{ ($active??'')==='activity'    ? 'active' : '' }}"><i class="fas fa-history"></i> GIS Activity History</a>
+            <a href="{{ route('monitoring.reports') }}"     class="nav-item {{ ($active??'')==='reports'     ? 'active' : '' }}"><i class="fas fa-chart-bar"></i> GIS Reports</a>
+            <a href="{{ route('monitoring.land-report') }}" class="nav-item {{ ($active??'')==='land-report' ? 'active' : '' }}"><i class="fas fa-file-alt"></i> Generate Land Report</a>
+            <a href="{{ route('monitoring.analytics') }}"   class="nav-item {{ ($active??'')==='analytics'   ? 'active' : '' }}"><i class="fas fa-chart-line"></i> Analytics</a>
+        </div>
     </div>
 
     <div class="sb-footer">
@@ -225,6 +233,16 @@
 </div>
 
 <script>
+function switchTo(system) {
+    document.getElementById('nav-fm').style.display  = system === 'fm'  ? '' : 'none';
+    document.getElementById('nav-gis').style.display = system === 'gis' ? '' : 'none';
+    document.getElementById('chip-fm').className  = 'sys-chip ' + (system === 'fm'  ? 'active' : 'inactive');
+    document.getElementById('chip-gis').className = 'sys-chip ' + (system === 'gis' ? 'active' : 'inactive');
+    // If switching to FM and not already on an FM page, navigate to FM overview
+    if (system === 'fm' && !document.getElementById('nav-fm').querySelector('a.active')) {
+        window.location.href = document.getElementById('nav-fm').querySelector('a').href;
+    }
+}
 // Hide loading overlay once page is fully loaded
 window.addEventListener('load', function() {
     setTimeout(function() {
