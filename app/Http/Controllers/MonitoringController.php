@@ -76,42 +76,30 @@ class MonitoringController extends Controller
     {
         $this->requireMonitoring();
         
-        // Cache everything for 60 seconds - maximum speed
-        $data = cache()->remember('monitoring_all_data', 60, function() {
-            // === FILE MANAGEMENT - simple counts only ===
-            $fmEbarStats = (object)['total_submissions'=>0,'pending'=>0,'approved'=>0,'registered'=>0];
-            $fmByProgram = [];
-            $fmRecentSubmissions = [];
-            
-            try {
-                $fmDb = \DB::connection('pgsql_fm');
-                $fmEbarStats = $fmDb->select("SELECT COUNT(*) as total_submissions, COUNT(CASE WHEN status='submitted' THEN 1 END) as pending, COUNT(CASE WHEN status='approved' THEN 1 END) as approved, COUNT(CASE WHEN registered_at IS NOT NULL THEN 1 END) as registered FROM ebar_submissions")[0];
-                $fmByProgram = $fmDb->select("SELECT program, COUNT(*) as total FROM ebar_submissions GROUP BY program");
-                $fmRecentSubmissions = $fmDb->select("SELECT e.program, e.year, e.quarter, e.status, e.submitted_at, u.name as user_name, u.role FROM ebar_submissions e JOIN users u ON e.user_id = u.id ORDER BY e.submitted_at DESC LIMIT 5");
-            } catch(\Exception $e) {}
-            
-            // === GIS - simple counts ===
+        // Cache for 60 seconds - simple GIS stats only
+        $data = cache()->remember('monitoring_simple', 60, function() {
             $surveys = $this->getSurveys();
             return [
-                'fmEbarStats' => $fmEbarStats,
-                'fmByProgram' => $fmByProgram,
-                'fmRecentSubmissions' => $fmRecentSubmissions,
                 'total' => $surveys->count(),
                 'validated' => $surveys->where('status','validated')->count(),
                 'forReview' => $surveys->where('status','for_review')->count(),
                 'pending' => $surveys->where('status','pending')->count(),
-                'totalAreaHa' => $surveys->sum('area_ha'),
+                'totalAreaHa' => round($surveys->sum('area_ha'), 2),
                 'municipalities' => $surveys->pluck('municipality')->unique()->count(),
             ];
         });
         
-        // Extract cached data
         extract($data);
         
-        // Skip recent activity and municipality breakdown - too slow
+        // Empty collections for unused vars
         $recentActivity = collect([]);
         $byMuni = collect([]);
         $municipalities = collect([]);
+        
+        // Skip FM data - too slow
+        $fmEbarStats = (object)['total_submissions'=>0,'pending'=>0,'approved'=>0,'registered'=>0];
+        $fmByProgram = [];
+        $fmRecentSubmissions = [];
 
         return view('monitoring.gis-overview', compact(
             'fmEbarStats', 'fmByProgram', 'fmRecentSubmissions',
