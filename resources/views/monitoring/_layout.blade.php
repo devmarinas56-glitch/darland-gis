@@ -186,10 +186,10 @@
         <!-- FM nav -->
         <div id="nav-fm" style="{{ $isFm ? '' : 'display:none' }}">
             <a href="{{ route('monitoring.fm-overview') }}"   class="nav-item {{ ($active??'')==='fm-overview'   ? 'active' : '' }}"><i class="fas fa-chart-pie"></i> File Mgt Overview</a>
-            <a href="{{ route('monitoring.fm-files') }}"      class="nav-item {{ ($active??'')==='fm-files'      ? 'active' : '' }}"><i class="fas fa-file-alt"></i> File Monitoring</a>
-            <a href="{{ route('monitoring.fm-documents') }}"  class="nav-item {{ ($active??'')==='fm-documents'  ? 'active' : '' }}"><i class="fas fa-folder"></i> Documents</a>
+            <a href="{{ route('monitoring.fm-files') }}"      class="nav-item {{ ($active??'')==='fm-files'      ? 'active' : '' }}"><i class="fas fa-file-alt"></i> E-BAR Submissions</a>
+            <a href="{{ route('monitoring.fm-documents') }}"  class="nav-item {{ ($active??'')==='fm-documents'  ? 'active' : '' }}"><i class="fas fa-folder"></i> Evidence &amp; Templates</a>
             <a href="{{ route('monitoring.fm-activity') }}"   class="nav-item {{ ($active??'')==='fm-activity'   ? 'active' : '' }}"><i class="fas fa-history"></i> Activity History</a>
-            <a href="{{ route('monitoring.fm-reports') }}"    class="nav-item {{ ($active??'')==='fm-reports'    ? 'active' : '' }}"><i class="fas fa-tachometer-alt"></i> Reports</a>
+            <a href="{{ route('monitoring.fm-reports') }}"    class="nav-item {{ ($active??'')==='fm-reports'    ? 'active' : '' }}"><i class="fas fa-tachometer-alt"></i> Reporting Performance</a>
             <a href="{{ route('monitoring.fm-system') }}"     class="nav-item {{ ($active??'')==='fm-system'     ? 'active' : '' }}"><i class="fas fa-info-circle"></i> System Information</a>
         </div>
         <!-- GIS nav -->
@@ -228,7 +228,7 @@
 
     <div class="content">
         @yield('content')
-        <div class="footnote">Illustrative Data &bull; UI Prototype Only</div>
+        <div class="footnote">Monitoring &bull; View only</div>
     </div>
 </div>
 

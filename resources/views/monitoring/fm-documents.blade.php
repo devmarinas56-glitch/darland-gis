@@ -1,71 +1,90 @@
-@php $active='fm-documents'; $pageTitle='Documents'; $pageSubtitle='Document verification and linked file monitoring.' @endphp
+@php $active='fm-documents'; $pageTitle='Evidence & Templates'; $pageSubtitle='Supporting evidence attached to E-BAR reports, and the E-BAR templates each office fills in.' @endphp
 @extends('monitoring._layout')
 @section('content')
+@include('monitoring._fm-styles')
+@include('monitoring._fm-error')
+@if(empty($fmError))
+@php
+    $size = function ($b) { $b = (float) $b; return $b >= 1048576 ? round($b / 1048576, 1) . ' MB' : ($b >= 1024 ? round($b / 1024) . ' KB' : (int) $b . ' B'); };
+    $categories = $evidence->pluck('category')->filter()->unique()->sort()->values();
+@endphp
 
-<div class="stat-row">
-    <div class="stat-card blue"><div class="sc-label">Total Documents</div><div class="sc-val">{{ number_format($totalDocs) }}</div></div>
-    <div class="stat-card green"><div class="sc-label">Approved</div><div class="sc-val" style="color:#2e7d32">{{ number_format($approved) }}</div></div>
-    <div class="stat-card" style="border-left-color:#6a1b9a"><div class="sc-label">Under Review</div><div class="sc-val" style="color:#6a1b9a">{{ number_format($reviewed) }}</div></div>
-    <div class="stat-card amber"><div class="sc-label">Pending</div><div class="sc-val" style="color:#f59e0b">{{ number_format($pending) }}</div></div>
+<div class="fm-stats">
+    <div class="stat-card blue"><div class="sc-label">Evidence Files</div><div class="sc-val">{{ number_format($evidence->count()) }}</div></div>
+    @foreach(\App\Support\FmMonitor::OFFICES as $p => $o)
+    <div class="stat-card green"><div class="sc-label">{{ $o }} Evidence</div><div class="sc-val" style="color:#2e7d32">{{ number_format($evidence->where('program', $p)->count()) }}</div></div>
+    @endforeach
+    <div class="stat-card amber"><div class="sc-label">Templates In Use</div><div class="sc-val" style="color:#e65100">{{ $templates->where('in_use', true)->count() }} / {{ $templates->count() }}</div></div>
 </div>
 
 <div class="card">
-    <div class="card-hdr"><div class="card-hdr-title">Document Registry</div><div class="card-hdr-sub">Verification status and linked file references</div></div>
+    <div class="card-hdr" style="display:flex;justify-content:space-between;align-items:center">
+        <div><div class="card-hdr-title"><i class="fas fa-paperclip" style="color:#1a3d1a;margin-right:7px"></i>Supporting Evidence</div><div class="card-hdr-sub">Files offices attached to their E-BAR reports (view only).</div></div>
+        <div style="font-size:11.5px;color:#888" id="evCount">{{ $evidence->count() }} files</div>
+    </div>
     <div class="filter-row">
-        <div class="filter-search"><i class="fas fa-search"></i><input type="text" id="docSearch" placeholder="Search document ID or type" oninput="filterDocs(this.value)"></div>
-        <select class="filter-select" id="docStatusFilter" onchange="filterDocs(document.getElementById('docSearch').value)">
-            <option value="">All statuses</option>
-            <option value="approved">Approved</option>
-            <option value="reviewed">Under Review</option>
-            <option value="pending">Pending</option>
-            <option value="returned">Returned</option>
-        </select>
+        <div class="filter-search"><i class="fas fa-search"></i><input type="text" id="evSearch" placeholder="Search file name, indicator, reference or staff" oninput="filterEv()"></div>
+        <select class="filter-select" id="evOffice" onchange="filterEv()"><option value="">All offices</option>@foreach(\App\Support\FmMonitor::OFFICES as $o)<option>{{ $o }}</option>@endforeach</select>
+        @if($categories->isNotEmpty())
+        <select class="filter-select" id="evCat" onchange="filterEv()"><option value="">All categories</option>@foreach($categories as $c)<option>{{ $c }}</option>@endforeach</select>
+        @endif
     </div>
     <table class="mon-table">
-        <thead><tr><th>Document ID</th><th>Document Type</th><th>Linked File</th><th>Updated</th><th>Verification</th></tr></thead>
-        <tbody id="docBody">
-            @forelse($documents as $doc)
-            <tr data-search="{{ strtolower('DOC-'.str_pad($doc->id,3,'0',STR_PAD_LEFT).' '.($doc->original_name??'').' '.($doc->department??'')) }}" data-status="{{ $doc->status }}">
-                <td style="font-weight:700;color:#1a3d1a">DOC-{{ str_pad($doc->id,3,'0',STR_PAD_LEFT) }}</td>
-                <td>{{ $doc->original_name ?? 'Document' }}</td>
-                <td style="font-size:12px;color:#888">{{ strtoupper($doc->department ?? '—') }}</td>
-                <td style="font-size:12px;color:#888">{{ $doc->updated_at->format('M j, Y') }}</td>
-                <td><span class="badge badge-{{ $doc->status }}">{{ ucfirst($doc->status) }}</span></td>
+        <thead><tr><th>File</th><th>Office</th><th>Report</th><th>Category</th><th>Indicator</th><th>Uploaded By</th><th>Uploaded</th><th>Size</th></tr></thead>
+        <tbody id="evBody">
+        @forelse($evidence as $a)
+            <tr data-search="{{ strtolower($a->original_name . ' ' . ($a->indicator_code ?? '') . ' ' . ($a->report_reference ?? '') . ' ' . ($a->user_name ?? '') . ' ' . ($a->description ?? '')) }}"
+                data-office="{{ $a->office }}" data-cat="{{ $a->category ?? '' }}">
+                <td style="font-weight:600">{{ \Illuminate\Support\Str::limit($a->original_name, 50) }}@if(!empty($a->description))<div class="fm-note">{{ \Illuminate\Support\Str::limit($a->description, 70) }}</div>@endif</td>
+                <td><span class="fm-office">{{ $a->office }}</span></td>
+                <td style="font-size:12px">EBAR-{{ str_pad($a->submission_id, 4, '0', STR_PAD_LEFT) }}<div class="fm-note">{{ $a->period }}</div></td>
+                <td style="font-size:12px">{{ $a->category ?? '—' }}</td>
+                <td style="font-size:12px">{{ $a->indicator_code ?? '—' }}@if(!empty($a->report_reference))<div class="fm-note">Ref: {{ $a->report_reference }}</div>@endif</td>
+                <td style="font-size:12px">{{ $a->user_name ?? '—' }}</td>
+                <td style="font-size:12px">{{ $a->at?->format('M j, Y') }}<div class="fm-note">{{ $a->at?->format('g:i A') }}</div></td>
+                <td style="font-size:12px;color:#888">{{ $size($a->file_size) }}</td>
             </tr>
-            @empty
-            <tr class="empty-row"><td colspan="5">No documents uploaded yet.</td></tr>
-            @endforelse
+        @empty
+            <tr class="empty-row"><td colspan="8">No evidence files attached yet.</td></tr>
+        @endforelse
         </tbody>
     </table>
 </div>
 
-@if($templates->isNotEmpty())
 <div class="card">
-    <div class="card-hdr"><div class="card-hdr-title">Department Templates</div><div class="card-hdr-sub">Uploaded templates per program role</div></div>
+    <div class="card-hdr"><div class="card-hdr-title"><i class="fas fa-table" style="color:#1a3d1a;margin-right:7px"></i>E-BAR Templates</div><div class="card-hdr-sub">Uploaded by the Planning Office. "In use" means the office's E-BAR form was built from this file.</div></div>
     <table class="mon-table">
-        <thead><tr><th>Template</th><th>Department</th><th>Uploaded</th></tr></thead>
+        <thead><tr><th>Template File</th><th>Office</th><th>Form Rows (KPIs)</th><th>Uploaded</th><th>Status</th></tr></thead>
         <tbody>
-            @foreach($templates as $t)
+        @forelse($templates as $t)
+            @php $prog = ['ltsp' => 'land_tenure', 'ajdp' => 'agrarian_justice', 'arbdsp' => 'arb_development'][strtolower($t->department)] ?? $t->department; @endphp
             <tr>
-                <td>{{ $t->original_name }}</td>
-                <td><span class="badge badge-submitted" style="background:#e8f5e9;color:#1a3d1a">{{ strtoupper($t->department) }}</span></td>
-                <td style="font-size:12px;color:#888">{{ $t->created_at->format('M j, Y') }}</td>
+                <td style="font-weight:600">{{ $t->original_name ?? 'Template' }}</td>
+                <td><span class="fm-office">{{ strtoupper($t->department) }}</span></td>
+                <td style="font-size:12px">{{ $t->in_use ? ($kpiRows[$prog] ?? 0) : '—' }}</td>
+                <td style="font-size:12px">{{ $t->at?->format('M j, Y g:i A') }}</td>
+                <td>@if($t->in_use)<span class="st st-registered">In use</span>@else<span class="st st-draft">Not in use</span>@endif</td>
             </tr>
-            @endforeach
+        @empty
+            <tr class="empty-row"><td colspan="5">No templates uploaded yet.</td></tr>
+        @endforelse
         </tbody>
     </table>
 </div>
-@endif
 
 @push('scripts')
 <script>
-function filterDocs(q) {
-    q = q.toLowerCase();
-    const sf = document.getElementById('docStatusFilter').value;
-    document.querySelectorAll('#docBody tr[data-search]').forEach(row => {
-        row.style.display = ((!q || row.dataset.search.includes(q)) && (!sf || row.dataset.status === sf)) ? '' : 'none';
+function filterEv() {
+    const q = document.getElementById('evSearch').value.toLowerCase(), o = document.getElementById('evOffice').value;
+    const cEl = document.getElementById('evCat'), c = cEl ? cEl.value : '';
+    let n = 0;
+    document.querySelectorAll('#evBody tr[data-search]').forEach(r => {
+        const ok = (!q || r.dataset.search.includes(q)) && (!o || r.dataset.office === o) && (!c || r.dataset.cat === c);
+        r.style.display = ok ? '' : 'none'; if (ok) n++;
     });
+    document.getElementById('evCount').textContent = n + ' file' + (n === 1 ? '' : 's');
 }
 </script>
 @endpush
+@endif
 @endsection
