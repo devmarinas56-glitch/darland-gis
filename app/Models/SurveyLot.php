@@ -31,6 +31,7 @@ class SurveyLot extends Model
     public function attachments()
     {
         return $this->hasMany(SurveyAttachment::class, 'survey_lot_id')
+                    ->select(SurveyAttachment::META)
                     ->orderBy('created_at');
     }
 

@@ -386,7 +386,42 @@
         .confirm-btns { display: flex; gap: 10px; justify-content: center; }
         .btn-del { padding: 11px 26px; background: #c62828; color: white; border: none; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer; }
         .btn-del:hover { background: #b71c1c; }
-    </style>
+            /* ── Plot details panel (right side, between the zoom buttons and the legend) ── */
+        .plot-panel { position: absolute; top: 84px; right: 14px; bottom: 110px; width: 380px; max-width: calc(100% - 300px);
+            z-index: 450; background: white; border-radius: 12px; box-shadow: 0 6px 28px rgba(0,0,0,0.22);
+            display: none; flex-direction: column; overflow: hidden; }
+        .plot-panel.open { display: flex; animation: ppIn .16s ease-out; }
+        @keyframes ppIn { from { opacity: 0; transform: translateX(12px); } to { opacity: 1; transform: none; } }
+        .pp-head { padding: 13px 14px 11px; border-bottom: 1px solid #eef0f4; display: flex; gap: 10px; align-items: flex-start; }
+        .pp-swatch { width: 12px; height: 12px; border-radius: 3px; margin-top: 4px; flex-shrink: 0; }
+        .pp-title { font-size: 15px; font-weight: 800; color: #1a2744; line-height: 1.25; }
+        .pp-sub { font-size: 12px; color: #888; margin-top: 2px; }
+        .pp-x { margin-left: auto; background: #f2f3f7; border: none; border-radius: 7px; width: 28px; height: 28px; cursor: pointer; color: #555; flex-shrink: 0; }
+        .pp-x:hover { background: #e4e6ee; }
+        .pp-body { overflow-y: auto; padding: 4px 14px 14px; flex: 1; }
+        .pp-chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0 2px; }
+        .pp-chip { font-size: 10.5px; font-weight: 700; padding: 3px 8px; border-radius: 10px; background: #eef2fb; color: #1a2744; }
+        .pp-sec { font-size: 10.5px; font-weight: 800; color: #9aa0ad; text-transform: uppercase; letter-spacing: .5px; margin: 14px 0 6px; }
+        .pp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
+        .pp-grid div { font-size: 12.5px; color: #222; font-weight: 600; line-height: 1.35; word-break: break-word; }
+        .pp-grid small { display: block; font-size: 10.5px; color: #999; font-weight: 600; text-transform: uppercase; letter-spacing: .3px; }
+        .pp-grid .wide { grid-column: 1 / -1; }
+        .pp-notes { font-size: 12.5px; color: #444; background: #f8f9fb; border-radius: 8px; padding: 8px 10px; white-space: pre-wrap; }
+        .pp-att { display: flex; gap: 10px; align-items: center; padding: 8px; border: 1px solid #eef0f4; border-radius: 9px; margin-bottom: 6px; text-decoration: none; color: inherit; }
+        .pp-att:hover { border-color: #c5cde3; background: #f8f9fc; }
+        .pp-thumb { width: 46px; height: 46px; border-radius: 6px; background: #eef2fb; display: flex; align-items: center; justify-content: center; color: #1a2744; font-size: 18px; flex-shrink: 0; overflow: hidden; }
+        .pp-thumb img { width: 100%; height: 100%; object-fit: cover; }
+        .pp-att-name { font-size: 12.5px; font-weight: 700; color: #1a2744; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .pp-att-meta { font-size: 11px; color: #999; }
+        .pp-att-rem { font-size: 11.5px; color: #555; margin-top: 2px; }
+        .pp-flag { font-size: 10px; font-weight: 800; color: #c62828; background: #ffebee; border-radius: 8px; padding: 1px 6px; margin-left: 4px; }
+        .pp-actions { display: flex; gap: 6px; flex-wrap: wrap; padding: 10px 14px; border-top: 1px solid #eef0f4; background: #fafbfd; }
+        .pp-btn { flex: 1; min-width: 100px; padding: 8px 10px; border-radius: 7px; border: none; font-size: 12px; font-weight: 700; cursor: pointer; text-decoration: none; text-align: center; font-family: inherit; }
+        .pp-primary { background: #1a2744; color: white; } .pp-ghost { background: white; color: #1a2744; border: 1px solid #d6dbe8; }
+        .pp-danger { background: #ffebee; color: #c62828; }
+        .pp-empty { font-size: 12.5px; color: #aaa; padding: 6px 0; }
+        @media (max-width: 900px) { .plot-panel { left: 14px; width: auto; max-width: none; top: auto; bottom: 14px; height: 55%; } }
+</style>
 </head>
 <body>
 
@@ -474,6 +509,16 @@
                 </div>
             </div>
 
+            <!-- Plot details: opens in a corner when a plot is clicked, without covering the map -->
+            <div class="plot-panel" id="plotPanel" aria-live="polite">
+                <div class="pp-head">
+                    <div class="pp-swatch" id="ppSwatch"></div>
+                    <div style="min-width:0"><div class="pp-title" id="ppTitle"></div><div class="pp-sub" id="ppSub"></div></div>
+                    <button class="pp-x" onclick="closePlotPanel()" title="Close (Esc)"><i class="fas fa-times"></i></button>
+                </div>
+                <div class="pp-body" id="ppBody"></div>
+                <div class="pp-actions" id="ppActions"></div>
+            </div>
             <!-- Legend -->
             <div class="map-legend">
                 <div class="legend-title">Survey Lots</div>
@@ -559,6 +604,7 @@
 
         // Put zoom control top-right
         L.control.zoom({ position: 'topright' }).addTo(map);
+        map.on('click', () => closePlotPanel());   // clicking empty map closes the plot details
 
         let currentLayer = 'satellite';
 
@@ -600,6 +646,7 @@
         }
 
         function renderSurveys() {
+            closePlotPanel();   // layers are redrawn, so the open plot's highlight would be stale
             // Clear existing
             Object.values(surveyLayers).forEach(s => {
                 s.lots.forEach(l => map.removeLayer(l));
@@ -631,19 +678,14 @@
                             weight:      1.5,
                         });
 
-                        // Build popup HTML
-                        const canEdit = IS_ADMIN;
-                        layer.bindPopup(buildPopup(survey, lot, canEdit), {
-                            maxWidth: 260,
-                            minWidth: 200,
-                            closeButton: true,
-                        });
+                        // Clicking a plot opens its details in the corner panel
+                        layer.on('click', function(e) { L.DomEvent.stopPropagation(e); openPlotPanel(survey, lot, layer, color); });
 
                         layer.on('mouseover', function() {
                             this.setStyle({ fillOpacity: 0.36, weight: 2.5 });
                         });
                         layer.on('mouseout', function() {
-                            this.setStyle({ fillOpacity: 0.18, weight: 1.5 });
+                            if (this !== selectedPlotLayer) this.setStyle({ fillOpacity: 0.18, weight: 1.5 });
                         });
 
                         layer.addTo(map);
@@ -719,6 +761,115 @@
                 </div>` : ''}
             </div>`;
         }
+
+        // ── Plot details panel ───────────────────────────────────
+        let selectedPlotLayer = null;
+        let selectedPlotColor = null;
+        let plotPanelToken = 0;
+
+        function fmtNum(n, d = 0) { return Number(n || 0).toLocaleString(undefined, { maximumFractionDigits: d }); }
+        function fmtDate(s) { if (!s) return '—'; const d = new Date(s); return isNaN(d) ? s : d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }); }
+        function landTypeLabel(t) { return t ? t.charAt(0).toUpperCase() + t.slice(1).replace(/_/g, ' ') : '—'; }
+
+        function openPlotPanel(survey, lot, layer, color) {
+            // Highlight the chosen plot, restore the previous one
+            if (selectedPlotLayer && selectedPlotLayer !== layer) selectedPlotLayer.setStyle({ color: selectedPlotColor, fillOpacity: 0.18, weight: 1.5 });
+            selectedPlotLayer = layer; selectedPlotColor = color;
+            layer.setStyle({ color: '#ff6d00', fillOpacity: 0.38, weight: 3.5 });
+            layer.bringToFront();
+
+            const lots    = survey.lots || [];
+            const parent  = lot.parent_lot_id ? lots.find(l => l.id === lot.parent_lot_id) : null;
+            const kids    = lots.filter(l => l.parent_lot_id === lot.id);
+            const areaHa  = (parseFloat(lot.area || 0) / 10000).toFixed(4);
+            const status  = survey.status ? survey.status.replace(/_/g, ' ') : null;
+
+            document.getElementById('ppSwatch').style.background = color;
+            document.getElementById('ppTitle').textContent = survey.lsn + ' · Lot ' + lot.lot_number;
+            document.getElementById('ppSub').textContent   = (lot.owner_name || 'No owner yet') + (survey.municipality ? ' · ' + survey.municipality : '');
+
+            document.getElementById('ppBody').innerHTML = `
+                <div class="pp-chips">
+                    <span class="pp-chip">${escHtml(landTypeLabel(lot.land_type))}</span>
+                    ${lot.is_divided || kids.length ? `<span class="pp-chip" style="background:#fff3e0;color:#e65100">Divided into ${kids.length}</span>` : ''}
+                    ${parent ? `<span class="pp-chip" style="background:#f3e5f5;color:#7b1fa2">Sub-lot of Lot ${escHtml(parent.lot_number)}</span>` : ''}
+                    ${status ? `<span class="pp-chip" style="background:#e8f5e9;color:#2e7d32">${escHtml(status)}</span>` : ''}
+                    <span class="pp-chip" id="ppAttCount"><i class="fas fa-paperclip"></i> ${lot.attachment_count ?? 0}</span>
+                </div>
+
+                <div class="pp-sec">Plot</div>
+                <div class="pp-grid">
+                    <div><small>Lot owner</small>${escHtml(lot.owner_name || '—')}</div>
+                    <div><small>Lot number</small>${escHtml(lot.lot_number)}</div>
+                    <div><small>Area</small>${fmtNum(lot.area, 2)} sqm</div>
+                    <div><small>Hectares</small>${areaHa} ha</div>
+                    <div><small>Land type</small>${escHtml(landTypeLabel(lot.land_type))}</div>
+                    <div><small>Added</small>${fmtDate(lot.created_at)}</div>
+                    ${lot.divided_at ? `<div class="wide"><small>Divided</small>${fmtDate(lot.divided_at)}</div>` : ''}
+                </div>
+                ${lot.notes ? `<div class="pp-sec">Notes</div><div class="pp-notes">${escHtml(lot.notes)}</div>` : ''}
+
+                <div class="pp-sec">Land record</div>
+                <div class="pp-grid">
+                    <div><small>LSN</small>${escHtml(survey.lsn)}</div>
+                    <div><small>Original owner</small>${escHtml(survey.original_owner || '—')}</div>
+                    <div><small>Municipality</small>${escHtml(survey.municipality || '—')}</div>
+                    <div><small>Date registered</small>${fmtDate(survey.date_registered)}</div>
+                    <div><small>Lots in record</small>${fmtNum(survey.lot_count)}</div>
+                    <div><small>Record area</small>${fmtNum(survey.total_area, 2)} sqm</div>
+                </div>
+                ${survey.notes ? `<div class="pp-notes" style="margin-top:8px">${escHtml(survey.notes)}</div>` : ''}
+
+                <div class="pp-sec">Attachments</div>
+                <div id="ppAtt"><div class="pp-empty"><i class="fas fa-spinner fa-spin"></i> Loading…</div></div>`;
+
+            document.getElementById('ppActions').innerHTML = `
+                <a class="pp-btn pp-primary" href="/land-records/${survey.id}?lot=${lot.id}"><i class="fas fa-up-right-from-square"></i> Open record</a>
+                <button class="pp-btn pp-ghost" onclick="zoomToPlot()"><i class="fas fa-crosshairs"></i> Zoom to plot</button>
+                ${IS_ADMIN ? `<button class="pp-btn pp-ghost" onclick="openEdit(${lot.id}, ${lot.lot_number}, '${escJs(lot.owner_name)}', '${escJs(lot.notes || '')}', '${escJs(survey.lsn)}')"><i class="fas fa-pen"></i> Edit</button>
+                <button class="pp-btn pp-danger" onclick="openDelete(${lot.id})"><i class="fas fa-trash"></i> Delete</button>` : ''}`;
+
+            document.getElementById('plotPanel').classList.add('open');
+            loadPlotAttachments(lot.id);
+        }
+
+        async function loadPlotAttachments(lotId) {
+            const token = ++plotPanelToken;   // ignore answers for a plot that is no longer open
+            const box = document.getElementById('ppAtt');
+            try {
+                const res = await fetch('/api/lots/' + lotId + '/attachments', { headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF } });
+                const atts = (await res.json()).attachments || [];
+                if (token !== plotPanelToken) return;
+                const cnt = document.getElementById('ppAttCount'); if (cnt) cnt.innerHTML = '<i class="fas fa-paperclip"></i> ' + atts.length;
+                if (!atts.length) { box.innerHTML = '<div class="pp-empty">No files attached to this plot.</div>'; return; }
+                box.innerHTML = atts.map(a => {
+                    const url = '/api/attachments/' + a.id + '/download';
+                    const isImg = (a.mime_type || '').startsWith('image/');
+                    const icon = (a.mime_type || '').includes('pdf') ? 'fa-file-pdf' : (/(word|document)/.test(a.mime_type || '') ? 'fa-file-word' : (/(sheet|excel)/.test(a.mime_type || '') ? 'fa-file-excel' : 'fa-file'));
+                    return `<a class="pp-att" href="${url}" target="_blank" rel="noopener" title="Open ${escHtml(a.name)}">
+                        <div class="pp-thumb">${isImg ? `<img src="${url}" alt="" loading="lazy">` : `<i class="fas ${icon}"></i>`}</div>
+                        <div style="min-width:0;flex:1">
+                            <div class="pp-att-name">${escHtml(a.name)}${a.needs_correction ? '<span class="pp-flag">Needs correction</span>' : ''}</div>
+                            <div class="pp-att-meta">${escHtml(a.size_label || '')}${a.created_at ? ' · ' + escHtml(a.created_at) : ''}</div>
+                            ${a.remarks ? `<div class="pp-att-rem">${escHtml(a.remarks)}</div>` : ''}
+                        </div></a>`;
+                }).join('');
+            } catch (e) {
+                if (token === plotPanelToken) box.innerHTML = '<div class="pp-empty">Could not load the attachments.</div>';
+            }
+        }
+
+        function zoomToPlot() {
+            if (selectedPlotLayer) map.fitBounds(selectedPlotLayer.getBounds(), { padding: [60, 60], maxZoom: 19 });
+        }
+
+        function closePlotPanel() {
+            document.getElementById('plotPanel').classList.remove('open');
+            if (selectedPlotLayer) selectedPlotLayer.setStyle({ color: selectedPlotColor, fillOpacity: 0.18, weight: 1.5 });
+            selectedPlotLayer = null;
+            plotPanelToken++;
+        }
+        document.addEventListener('keydown', e => { if (e.key === 'Escape') closePlotPanel(); });
 
         function escHtml(s) {
             return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');

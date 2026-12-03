@@ -23,7 +23,7 @@ class MonitoringController extends Controller
     // ── Shared survey data — real records from DB ────────────────
     private function getSurveys(): \Illuminate\Support\Collection
     {
-        return LandSurvey::with(['lots', 'attachments'])->orderBy('lsn')->get()->map(function ($survey, $si) {
+        return LandSurvey::with(['lots.attachments', 'attachments'])->orderBy('lsn')->get()->map(function ($survey, $si) {
             $attCount  = $survey->attachments->count()
                        + $survey->lots->flatMap(fn($l) => $l->attachments)->count();
             $ageMonths = $survey->created_at->diffInMonths(now());
@@ -690,13 +690,20 @@ class MonitoringController extends Controller
         // Monthly lots + surveys (last 12 months)
         $monthLabels = []; $lotCounts = []; $surveyCounts = [];
         $cumulMonths = []; $cumulAreas = []; $runningArea  = 0;
+        // Two queries for the whole year, grouped by month here, instead of three queries per month
+        $since   = now()->subMonths(11)->startOfMonth();
+        $lotsYr  = SurveyLot::where('created_at', '>=', $since)->get(['created_at', 'area'])
+            ->groupBy(fn($l) => $l->created_at->format('Y-m'));
+        $survYr  = LandSurvey::where('created_at', '>=', $since)->get(['created_at'])
+            ->groupBy(fn($s) => $s->created_at->format('Y-m'));
         for ($i = 11; $i >= 0; $i--) {
             $m = now()->subMonths($i);
             $monthLabels[]  = $m->format('M Y');
             $cumulMonths[]  = $m->format('M Y');
-            $lc = SurveyLot::whereMonth('created_at', $m->month)->whereYear('created_at', $m->year)->count();
-            $sc = LandSurvey::whereMonth('created_at', $m->month)->whereYear('created_at', $m->year)->count();
-            $ma = SurveyLot::whereMonth('created_at', $m->month)->whereYear('created_at', $m->year)->sum('area');
+            $key = $m->format('Y-m');
+            $lc = $lotsYr->get($key)?->count() ?? 0;
+            $sc = $survYr->get($key)?->count() ?? 0;
+            $ma = $lotsYr->get($key)?->sum('area') ?? 0;
             $lotCounts[]    = $lc;
             $surveyCounts[] = $sc;
             $runningArea   += round($ma / 10000, 2);

@@ -629,7 +629,8 @@ class LandSurveyController extends Controller
     // ── API: all surveys for map ─────────────────────────────────
     public function apiSurveys()
     {
-        $surveys = LandSurvey::with(['lots', 'attachments'])->get();
+        // Lot file counts come with the lots in one query instead of one query per lot
+        $surveys = LandSurvey::with(['lots' => fn($q) => $q->withCount('attachments'), 'attachments'])->get();
         return response()->json($surveys->map(function ($survey) {
             $data = $survey->toArray();
             $data['attachment_count'] = $survey->attachments->count();
@@ -637,7 +638,7 @@ class LandSurveyController extends Controller
             $childParentIds = $survey->lots->pluck('parent_lot_id')->filter()->flip();
             $data['lots'] = $survey->lots->map(function ($lot) use ($childParentIds) {
                 $lotData = $lot->toArray();
-                $lotData['attachment_count'] = $lot->attachments()->count();
+                $lotData['attachment_count'] = (int) $lot->attachments_count;
                 $lotData['is_divided'] = $lot->is_divided || isset($childParentIds[$lot->id]);
                 // Expose original polygon for reference
                 $lotData['original_polygons'] = $lot->original_polygons;

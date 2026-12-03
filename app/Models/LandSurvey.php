@@ -19,7 +19,9 @@ class LandSurvey extends Model
 
     public function attachments()
     {
+        // Listing never loads the stored files themselves (see SurveyAttachment::META)
         return $this->hasMany(SurveyAttachment::class, 'land_survey_id')
+                    ->select(SurveyAttachment::META)
                     ->whereNull('survey_lot_id')
                     ->orderBy('created_at');
     }

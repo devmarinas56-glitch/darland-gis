@@ -12,6 +12,13 @@ class SurveyAttachment extends Model
         'file_data', 'uploaded_by', 'remarks', 'needs_correction',
     ];
 
+    /** Columns for listing attachments: everything except the stored file itself. */
+    public const META = ['id', 'land_survey_id', 'survey_lot_id', 'original_name', 'mime_type', 'file_size',
+                         'uploaded_by', 'remarks', 'needs_correction', 'created_at', 'updated_at'];
+
+    /** The file contents (base64) are only read when the file is downloaded, never sent in JSON. */
+    protected $hidden = ['file_data'];
+
     protected static function booted()
     {
         // Update survey status when attachments are created or deleted
