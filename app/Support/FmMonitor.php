@@ -230,7 +230,7 @@ class FmMonitor
         [$what, $verb] = array_pad(explode('.', $action, 2), 2, '');
         $what = ['kpi' => 'KPI', 'subactivity' => 'Sub-activity', 'activity' => 'Activity', 'targets' => 'Targets',
                  'target' => 'Target', 'template' => 'Template', 'report' => 'Consolidated report', 'field' => 'Report field',
-                 'fields' => 'Report fields', 'budget' => 'Budget', 'goal' => 'Goal'][$what] ?? ucfirst(str_replace('_', ' ', $what));
+                 'fields' => 'Report fields', 'budget' => 'Budget', 'goal' => 'Goal', 'corrective' => 'Corrective action'][$what] ?? ucfirst(str_replace('_', ' ', $what));
         return trim($what . ' ' . str_replace('_', ' ', $verb));
     }
 
