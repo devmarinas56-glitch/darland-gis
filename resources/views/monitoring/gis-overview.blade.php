@@ -3,7 +3,7 @@
 @section('content')
 
 {{-- ── Stat Cards ── --}}
-<div class="stat-row">
+<div class="stat-row" style="grid-template-columns:repeat(3,1fr)">
     <div class="stat-card blue">
         <div class="sc-label">Total Surveys</div>
         <div class="sc-val">{{ $total }}</div>
@@ -14,15 +14,10 @@
         <div class="sc-val" style="color:#2e7d32">{{ $validated }}</div>
         <div style="font-size:11px;color:#aaa;margin-top:3px">≥2 attachments</div>
     </div>
-    <div class="stat-card amber">
-        <div class="sc-label">For Review</div>
-        <div class="sc-val" style="color:#f59e0b">{{ $forReview }}</div>
-        <div style="font-size:11px;color:#aaa;margin-top:3px">1 attachment or recent</div>
-    </div>
     <div class="stat-card red">
         <div class="sc-label">Pending</div>
         <div class="sc-val" style="color:#e53935">{{ $pending }}</div>
-        <div style="font-size:11px;color:#aaa;margin-top:3px">No attachments yet</div>
+        <div style="font-size:11px;color:#aaa;margin-top:3px">Fewer than 2 attachments</div>
     </div>
 </div>
 
@@ -58,7 +53,6 @@
                     <th style="text-align:left;padding:9px 16px;font-size:11px;color:#aaa;font-weight:700;text-transform:uppercase">Municipality</th>
                     <th style="text-align:center;padding:9px 14px;font-size:11px;color:#aaa;font-weight:700;text-transform:uppercase">Total</th>
                     <th style="text-align:center;padding:9px 14px;font-size:11px;color:#2e7d32;font-weight:700;text-transform:uppercase">Validated</th>
-                    <th style="text-align:center;padding:9px 14px;font-size:11px;color:#f59e0b;font-weight:700;text-transform:uppercase">For Review</th>
                     <th style="text-align:center;padding:9px 14px;font-size:11px;color:#e53935;font-weight:700;text-transform:uppercase">Pending</th>
                     <th style="padding:9px 14px;font-size:11px;color:#aaa;font-weight:700;text-transform:uppercase;min-width:140px">Progress</th>
                 </tr>
@@ -70,7 +64,6 @@
                     <td style="padding:11px 16px;font-weight:700;color:#1a3d1a">{{ $row['municipality'] }}</td>
                     <td style="text-align:center;padding:11px 14px;font-weight:700">{{ $row['total'] }}</td>
                     <td style="text-align:center;padding:11px 14px;font-weight:700;color:#2e7d32">{{ $row['validated'] }}</td>
-                    <td style="text-align:center;padding:11px 14px;font-weight:700;color:#f59e0b">{{ $row['for_review'] }}</td>
                     <td style="text-align:center;padding:11px 14px;font-weight:700;color:#e53935">{{ $row['pending'] }}</td>
                     <td style="padding:11px 14px">
                         <div style="display:flex;align-items:center;gap:8px">
@@ -100,9 +93,9 @@
     @foreach($recentActivity as $s)
     <div style="display:flex;align-items:center;gap:14px;padding:12px 18px;border-bottom:1px solid #f7f7f7">
         <div style="width:38px;height:38px;border-radius:9px;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:14px;
-            background:{{ $s->status==='validated'?'#e8f5e9':($s->status==='for_review'?'#fff8e1':'#ffebee') }};
-            color:{{ $s->status==='validated'?'#2e7d32':($s->status==='for_review'?'#f59e0b':'#e53935') }}">
-            <i class="fas {{ $s->status==='validated'?'fa-check-circle':($s->status==='for_review'?'fa-clock':'fa-exclamation-circle') }}"></i>
+            background:{{ $s->status==='validated'?'#e8f5e9':'#ffebee' }};
+            color:{{ $s->status==='validated'?'#2e7d32':'#e53935' }}">
+            <i class="fas {{ $s->status==='validated'?'fa-check-circle':'fa-exclamation-circle' }}"></i>
         </div>
         <div style="flex:1;min-width:0">
             <div style="font-size:13px;font-weight:700;color:#1a3d1a">{{ $s->lsn }}</div>
@@ -111,8 +104,8 @@
         </div>
         <div style="text-align:right;flex-shrink:0">
             <span style="display:inline-block;padding:3px 10px;border-radius:10px;font-size:11px;font-weight:700;
-                background:{{ $s->status==='validated'?'#e8f5e9':($s->status==='for_review'?'#fff8e1':'#ffebee') }};
-                color:{{ $s->status==='validated'?'#2e7d32':($s->status==='for_review'?'#e65100':'#c62828') }}">
+                background:{{ $s->status==='validated'?'#e8f5e9':'#ffebee' }};
+                color:{{ $s->status==='validated'?'#2e7d32':'#c62828' }}">
                 {{ ucfirst(str_replace('_',' ',$s->status)) }}
             </span>
             <div style="font-size:11px;color:#aaa;margin-top:3px">{{ $s->updated_at->format('M j, Y') }}</div>

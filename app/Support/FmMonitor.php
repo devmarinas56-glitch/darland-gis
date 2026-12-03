@@ -29,7 +29,7 @@ class FmMonitor
         'agrarian_justice' => 'Agrarian Justice Delivery Program',
         'arb_development'  => 'ARB Development and Sustainability Program',
     ];
-    public const STAGES = ['submitted' => 'Needs review', 'returned' => 'Returned for revision', 'registered' => 'Registered'];
+    public const STAGES = ['submitted' => 'Submitted', 'returned' => 'Returned for revision', 'registered' => 'Registered'];
     public const EVENTS = [
         'submitted'   => 'E-BAR submitted',
         'resubmitted' => 'Resubmitted after revision',

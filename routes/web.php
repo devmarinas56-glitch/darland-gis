@@ -132,6 +132,7 @@ Route::middleware(['auth'])->prefix('monitoring')->name('monitoring.')->group(fu
     Route::get('/fm-documents',     [\App\Http\Controllers\MonitoringController::class, 'fmDocuments'])->name('fm-documents');
     Route::get('/fm-activity',      [\App\Http\Controllers\MonitoringController::class, 'fmActivity'])->name('fm-activity');
     Route::get('/fm-reports',       [\App\Http\Controllers\MonitoringController::class, 'fmReports'])->name('fm-reports');
+    Route::get('/fm-analytics',     [\App\Http\Controllers\MonitoringController::class, 'fmAnalytics'])->name('fm-analytics');
     Route::get('/fm-system',        [\App\Http\Controllers\MonitoringController::class, 'fmSystem'])->name('fm-system');
 });
 // Registration disabled — admin creates accounts

@@ -42,12 +42,8 @@ class LandSurvey extends Model
             ->join('survey_attachments', 'survey_lots.id', '=', 'survey_attachments.survey_lot_id')
             ->count();
 
-        $status = 'pending';
-        if ($attachmentCount >= 2) {
-            $status = 'validated';
-        } elseif ($attachmentCount >= 1 || $this->updated_at->gt(now()->subDays(7))) {
-            $status = 'for_review';
-        }
+        // validated once it has 2 or more attachments, pending until then
+        $status = $attachmentCount >= 2 ? 'validated' : 'pending';
 
         $this->update(['status' => $status]);
     }

@@ -87,7 +87,6 @@
         /* ── Status badges ── */
         .badge{display:inline-block;padding:3px 9px;border-radius:10px;font-size:11px;font-weight:600;white-space:nowrap}
         .badge-validated{background:#e8f5e9;color:#2e7d32}
-        .badge-for_review{background:#fff8e1;color:#e65100}
         .badge-pending{background:#ffebee;color:#c62828}
 
         /* ── Progress bar ── */
@@ -123,7 +122,6 @@
         .act-item:last-child{border-bottom:none}
         .act-dot{width:10px;height:10px;border-radius:50%;flex-shrink:0;margin-top:4px}
         .act-dot.validated{background:#2e7d32}
-        .act-dot.for_review{background:#f59e0b}
         .act-dot.pending{background:#e53935}
         .act-title{font-size:13px;font-weight:700;color:#1a3d1a;margin-bottom:2px}
         .act-sub{font-size:11.5px;color:#888}
@@ -161,7 +159,7 @@
 
     <div class="sb-workspace-label">Monitoring Workspace</div>
 
-    @php $isFm = in_array($active??'', ['fm-overview','fm-files','fm-documents','fm-activity','fm-reports','fm-system']); @endphp
+    @php $isFm = in_array($active??'', ['fm-overview','fm-files','fm-documents','fm-activity','fm-reports','fm-analytics','fm-system']); @endphp
 
     <!-- System switcher chips -->
     <div class="sb-section-label">Systems</div>
@@ -190,6 +188,7 @@
             <a href="{{ route('monitoring.fm-documents') }}"  class="nav-item {{ ($active??'')==='fm-documents'  ? 'active' : '' }}"><i class="fas fa-folder"></i> Evidence &amp; Templates</a>
             <a href="{{ route('monitoring.fm-activity') }}"   class="nav-item {{ ($active??'')==='fm-activity'   ? 'active' : '' }}"><i class="fas fa-history"></i> Activity History</a>
             <a href="{{ route('monitoring.fm-reports') }}"    class="nav-item {{ ($active??'')==='fm-reports'    ? 'active' : '' }}"><i class="fas fa-tachometer-alt"></i> Reporting Performance</a>
+            <a href="{{ route('monitoring.fm-analytics') }}"  class="nav-item {{ ($active??'')==='fm-analytics'  ? 'active' : '' }}"><i class="fas fa-chart-line"></i> Analytics</a>
             <a href="{{ route('monitoring.fm-system') }}"     class="nav-item {{ ($active??'')==='fm-system'     ? 'active' : '' }}"><i class="fas fa-info-circle"></i> System Information</a>
         </div>
         <!-- GIS nav -->

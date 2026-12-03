@@ -4,7 +4,7 @@
     <tr><td style="color:#888;padding:4px 0">Municipality</td><td style="font-weight:700">{{ $p['municipality'] }}</td></tr>
     <tr><td style="color:#888;padding:4px 0">Barangay</td><td style="font-weight:700">{{ $p['barangay'] }}</td></tr>
     <tr><td style="color:#888;padding:4px 0">Area</td><td style="font-weight:700">{{ $p['area_ha'] }} ha</td></tr>
-    <tr><td style="color:#888;padding:4px 0">Status</td><td><span class="badge badge-{{ $p['status'] }}">{{ match($p['status']){'validated'=>'Validated','for_review'=>'For Review','pending'=>'Pending',default=>'—'} }}</span></td></tr>
+    <tr><td style="color:#888;padding:4px 0">Status</td><td><span class="badge badge-{{ $p['status'] }}">{{ match($p['status']){'validated'=>'Validated',default=>'Pending'} }}</span></td></tr>
     <tr><td style="color:#888;padding:4px 0">Assigned unit</td><td style="font-weight:700">GIS Records Unit</td></tr>
     <tr><td style="color:#888;padding:4px 0">Last updated</td><td style="font-weight:700">{{ $p['updated']->format('M j, Y') }}</td></tr>
 </table>

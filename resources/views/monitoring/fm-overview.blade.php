@@ -12,7 +12,7 @@
 
 <div class="fm-stats">
     <div class="stat-card blue"><div class="sc-label">E-BAR Reports</div><div class="sc-val">{{ number_format($totals['all']) }}</div></div>
-    <div class="stat-card amber"><div class="sc-label">Needs Review</div><div class="sc-val" style="color:#e65100">{{ number_format($totals['submitted']) }}</div></div>
+    <div class="stat-card amber"><div class="sc-label">Submitted</div><div class="sc-val" style="color:#e65100">{{ number_format($totals['submitted']) }}</div></div>
     <div class="stat-card red"><div class="sc-label">Returned</div><div class="sc-val" style="color:#c62828">{{ number_format($totals['returned']) }}</div></div>
     <div class="stat-card green"><div class="sc-label">Registered</div><div class="sc-val" style="color:#2e7d32">{{ number_format($totals['registered']) }}</div></div>
     <div class="stat-card red"><div class="sc-label">Submitted Late</div><div class="sc-val" style="color:#c62828">{{ number_format($totals['late']) }}</div></div>
@@ -48,9 +48,9 @@
 
 <div class="two-col">
     <div class="card">
-        <div class="card-hdr"><div class="card-hdr-title"><i class="fas fa-inbox" style="color:#e65100;margin-right:7px"></i>Waiting for Planning Office Review</div><div class="card-hdr-sub">Oldest first</div></div>
+        <div class="card-hdr"><div class="card-hdr-title"><i class="fas fa-inbox" style="color:#e65100;margin-right:7px"></i>Submitted, Not Yet Registered</div><div class="card-hdr-sub">Oldest first</div></div>
         <table class="mon-table">
-            <thead><tr><th>Office</th><th>Period</th><th>Submitted</th><th>Waiting</th></tr></thead>
+            <thead><tr><th>Office</th><th>Period</th><th>Submitted</th><th>Since</th></tr></thead>
             <tbody>
             @forelse($waiting as $s)
                 <tr>
@@ -60,7 +60,7 @@
                     <td style="font-size:12px;font-weight:700;color:#e65100">{{ $s->sent_at ? $s->sent_at->diffForHumans(null, true) : '—' }}</td>
                 </tr>
             @empty
-                <tr class="empty-row"><td colspan="4">Nothing is waiting for review.</td></tr>
+                <tr class="empty-row"><td colspan="4">Every submitted report has been registered or returned.</td></tr>
             @endforelse
             </tbody>
         </table>

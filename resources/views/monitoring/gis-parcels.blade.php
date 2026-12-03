@@ -2,10 +2,9 @@
 @extends('monitoring._layout')
 @section('content')
 
-<div class="stat-row">
+<div class="stat-row" style="grid-template-columns:repeat(3,1fr)">
     <div class="stat-card blue"><div class="sc-label">Total Surveys</div><div class="sc-val">{{ $total }}</div></div>
     <div class="stat-card green"><div class="sc-label">Validated</div><div class="sc-val" style="color:#2e7d32">{{ $validated }}</div></div>
-    <div class="stat-card amber"><div class="sc-label">For Review</div><div class="sc-val" style="color:#f59e0b">{{ $forReview }}</div></div>
     <div class="stat-card red"><div class="sc-label">Pending</div><div class="sc-val" style="color:#e53935">{{ $pending }}</div></div>
 </div>
 
@@ -38,7 +37,6 @@
         <select class="filter-select" id="filterStatus" onchange="filterParcels()">
             <option value="">All statuses</option>
             <option value="validated">Validated</option>
-            <option value="for_review">For Review</option>
             <option value="pending">Pending</option>
         </select>
     </div>
@@ -108,8 +106,8 @@
                 </td>
                 <td>
                     <span style="display:inline-block;padding:3px 10px;border-radius:10px;font-size:11px;font-weight:700;
-                        background:{{ $s->status==='validated'?'#e8f5e9':($s->status==='for_review'?'#fff8e1':'#ffebee') }};
-                        color:{{ $s->status==='validated'?'#2e7d32':($s->status==='for_review'?'#e65100':'#c62828') }}">
+                        background:{{ $s->status==='validated'?'#e8f5e9':'#ffebee' }};
+                        color:{{ $s->status==='validated'?'#2e7d32':'#c62828' }}">
                         {{ ucfirst(str_replace('_',' ',$s->status)) }}
                     </span>
                 </td>

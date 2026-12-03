@@ -173,10 +173,6 @@
             <div class="n" style="color:#2e7d32">{{ $validated }}</div>
             <div class="l" style="color:#2e7d32">Validated</div>
         </div>
-        <div class="rpt-stat" style="background:#fff8e1">
-            <div class="n" style="color:#e65100">{{ $forReview }}</div>
-            <div class="l" style="color:#e65100">For Review</div>
-        </div>
         <div class="rpt-stat" style="background:#ffebee">
             <div class="n" style="color:#c62828">{{ $pending }}</div>
             <div class="l" style="color:#c62828">Pending</div>
@@ -249,7 +245,6 @@
             <td style="font-size:12px;color:#666">{{ $s->date_registered ? \Carbon\Carbon::parse($s->date_registered)->format('M d, Y') : '—' }}</td>
             <td>
                 @if($s->status === 'validated')    <span class="badge-v">Validated</span>
-                @elseif($s->status === 'for_review') <span class="badge-r">For Review</span>
                 @else <span class="badge-p">Pending</span>
                 @endif
             </td>

@@ -2,10 +2,9 @@
 @extends('monitoring._layout')
 @section('content')
 
-<div class="stat-row">
+<div class="stat-row" style="grid-template-columns:repeat(3,1fr)">
     <div class="stat-card blue"><div class="sc-label">Total Surveys</div><div class="sc-val">{{ $total }}</div></div>
     <div class="stat-card green"><div class="sc-label">Validated</div><div class="sc-val" style="color:#2e7d32">{{ $validated }}</div></div>
-    <div class="stat-card amber"><div class="sc-label">For Review</div><div class="sc-val" style="color:#f59e0b">{{ $forReview }}</div></div>
     <div class="stat-card red"><div class="sc-label">Pending</div><div class="sc-val" style="color:#e53935">{{ $pending }}</div></div>
 </div>
 
@@ -39,7 +38,6 @@
                 <th style="text-align:left;padding:10px 16px;font-size:11px;color:#1a3d1a;font-weight:700;text-transform:uppercase">Indicator</th>
                 <th style="text-align:center;padding:10px 14px;font-size:11px;color:#1a3d1a;font-weight:700;text-transform:uppercase">Target</th>
                 <th style="text-align:center;padding:10px 14px;font-size:11px;color:#1a3d1a;font-weight:700;text-transform:uppercase">Validated</th>
-                <th style="text-align:center;padding:10px 14px;font-size:11px;color:#1a3d1a;font-weight:700;text-transform:uppercase">For Review</th>
                 <th style="text-align:center;padding:10px 14px;font-size:11px;color:#1a3d1a;font-weight:700;text-transform:uppercase">Pending</th>
                 <th style="text-align:center;padding:10px 14px;font-size:11px;color:#1a3d1a;font-weight:700;text-transform:uppercase">Total</th>
                 <th style="min-width:160px;padding:10px 14px;font-size:11px;color:#1a3d1a;font-weight:700;text-transform:uppercase">Rate</th>
@@ -51,7 +49,6 @@
                 <td style="padding:12px 16px;font-weight:700;color:#1a3d1a">Land Survey Validation</td>
                 <td style="padding:12px 14px;text-align:center;font-weight:700;color:#1565c0;font-size:15px">{{ $mpiTarget }}</td>
                 <td style="padding:12px 14px;text-align:center;font-weight:800;color:#2e7d32;font-size:15px">{{ $validated }}</td>
-                <td style="padding:12px 14px;text-align:center;font-weight:700;color:#f59e0b">{{ $forReview }}</td>
                 <td style="padding:12px 14px;text-align:center;font-weight:700;color:#e53935">{{ $pending }}</td>
                 <td style="padding:12px 14px;text-align:center;font-weight:700">{{ $total }}</td>
                 <td style="padding:12px 14px">
@@ -93,7 +90,6 @@
                 <th style="text-align:center;padding:9px 14px;font-size:11px;color:#aaa;font-weight:700;text-transform:uppercase">Lots</th>
                 <th style="text-align:right;padding:9px 14px;font-size:11px;color:#aaa;font-weight:700;text-transform:uppercase">Area (ha)</th>
                 <th style="text-align:center;padding:9px 14px;font-size:11px;color:#2e7d32;font-weight:700;text-transform:uppercase">Validated</th>
-                <th style="text-align:center;padding:9px 14px;font-size:11px;color:#f59e0b;font-weight:700;text-transform:uppercase">For Review</th>
                 <th style="text-align:center;padding:9px 14px;font-size:11px;color:#e53935;font-weight:700;text-transform:uppercase">Pending</th>
                 <th style="padding:9px 14px;font-size:11px;color:#aaa;font-weight:700;text-transform:uppercase;min-width:120px">Rate</th>
             </tr>
@@ -107,7 +103,6 @@
                 <td style="text-align:center;padding:11px 14px;color:#555">{{ number_format($row['lots']) }}</td>
                 <td style="text-align:right;padding:11px 14px;color:#555">{{ number_format($row['area_ha'],2) }}</td>
                 <td style="text-align:center;padding:11px 14px;font-weight:700;color:#2e7d32">{{ $row['validated'] }}</td>
-                <td style="text-align:center;padding:11px 14px;font-weight:700;color:#f59e0b">{{ $row['for_review'] }}</td>
                 <td style="text-align:center;padding:11px 14px;font-weight:700;color:#e53935">{{ $row['pending'] }}</td>
                 <td style="padding:11px 14px">
                     <div style="display:flex;align-items:center;gap:6px">

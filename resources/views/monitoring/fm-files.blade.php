@@ -7,7 +7,7 @@
 
 <div class="fm-stats">
     <div class="stat-card blue"><div class="sc-label">All Reports</div><div class="sc-val">{{ number_format($totals['all']) }}</div></div>
-    <div class="stat-card amber"><div class="sc-label">Needs Review</div><div class="sc-val" style="color:#e65100">{{ number_format($totals['submitted']) }}</div></div>
+    <div class="stat-card amber"><div class="sc-label">Submitted</div><div class="sc-val" style="color:#e65100">{{ number_format($totals['submitted']) }}</div></div>
     <div class="stat-card red"><div class="sc-label">Returned</div><div class="sc-val" style="color:#c62828">{{ number_format($totals['returned']) }}</div></div>
     <div class="stat-card green"><div class="sc-label">Registered</div><div class="sc-val" style="color:#2e7d32">{{ number_format($totals['registered']) }}</div></div>
     <div class="stat-card red"><div class="sc-label">Submitted Late</div><div class="sc-val" style="color:#c62828">{{ number_format($totals['late']) }}</div></div>

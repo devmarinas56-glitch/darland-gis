@@ -27,16 +27,9 @@ class MonitoringController extends Controller
         return LandSurvey::with(['lots.attachments', 'attachments'])->orderBy('lsn')->get()->map(function ($survey, $si) {
             $attCount  = $survey->attachments->count()
                        + $survey->lots->flatMap(fn($l) => $l->attachments)->count();
-            $ageMonths = $survey->created_at->diffInMonths(now());
 
-            // Status: validated if has ≥2 attachments, for_review if 1 or recent, pending otherwise
-            if ($attCount >= 2) {
-                $status = 'validated';
-            } elseif ($attCount === 1 || $ageMonths < 1) {
-                $status = 'for_review';
-            } else {
-                $status = 'pending';
-            }
+            // Status: validated once it has 2 or more attachments, pending until then
+            $status = $attCount >= 2 ? 'validated' : 'pending';
 
             $totalAreaSqm = $survey->lots->sum('area');
             $areaHa       = round($totalAreaSqm / 10000, 4);
@@ -80,8 +73,7 @@ class MonitoringController extends Controller
         // Fast direct queries using status column (after migration)
         $total = LandSurvey::count();
         $validated = LandSurvey::where('status', 'validated')->count();
-        $forReview = LandSurvey::where('status', 'for_review')->count();
-        $pending = LandSurvey::where('status', 'pending')->count();
+        $pending = $total - $validated;
         // Total area from lots table
         $totalAreaSqm = SurveyLot::sum('area');
         $totalAreaHa = round($totalAreaSqm / 10000, 2);
@@ -97,8 +89,7 @@ class MonitoringController extends Controller
                 "municipality,
                  COUNT(*) as total,
                  COUNT(CASE WHEN status = 'validated' THEN 1 END) as validated,
-                 COUNT(CASE WHEN status = 'for_review' THEN 1 END) as for_review,
-                 COUNT(CASE WHEN status = 'pending' THEN 1 END) as pending"
+                 COUNT(CASE WHEN status IS NULL OR status <> 'validated' THEN 1 END) as pending"
             )
             ->whereNotNull('municipality')
             ->groupBy('municipality')
@@ -109,7 +100,6 @@ class MonitoringController extends Controller
                     'municipality' => $row->municipality,
                     'total' => $row->total,
                     'validated' => $row->validated,
-                    'for_review' => $row->for_review,
                     'pending' => $row->pending,
                 ];
             });
@@ -127,14 +117,14 @@ class MonitoringController extends Controller
                     'municipality' => $survey->municipality ?: 'Unknown',
                     'lot_count' => $survey->lots->count(),
                     'area_ha' => round($survey->lots->sum('area') / 10000, 4),
-                    'status' => $survey->status,
+                    'status' => $survey->status === 'validated' ? 'validated' : 'pending',
                     'updated_at' => $survey->updated_at,
                 ];
             });
 
         // File Management summary is on its own page at /monitoring/file-management
         return view('monitoring.gis-overview', compact(
-            'total','validated','forReview','pending','totalAreaHa',
+            'total','validated','pending','totalAreaHa',
             'municipalities','recentActivity','byMuni'
         ));
     }
@@ -324,6 +314,87 @@ class MonitoringController extends Controller
         }, ['year' => $year]);
     }
 
+    public function fmAnalytics()
+    {
+        return $this->fmPage('monitoring.fm-analytics', 'analytics', function () {
+            $subs = FmMonitor::submissions();
+            $offices = FmMonitor::OFFICES;
+
+            // Last 12 months: reports sent, split on time / late
+            $months = collect(range(11, 0))->map(fn($i) => now()->timezone(FmMonitor::TZ)->startOfMonth()->subMonths($i));
+            $monthKey = fn($d) => $d->format('Y-m');
+            $sent = $subs->filter(fn($s) => $s->sent_at);
+            $monthly = [
+                'labels'  => $months->map(fn($m) => $m->format('M Y'))->values(),
+                'on_time' => $months->map(fn($m) => $sent->filter(fn($s) => $monthKey($s->sent_at) === $monthKey($m) && $s->days_late === 0)->count())->values(),
+                'late'    => $months->map(fn($m) => $sent->filter(fn($s) => $monthKey($s->sent_at) === $monthKey($m) && $s->days_late > 0)->count())->values(),
+            ];
+
+            // How long the Planning Office takes to register or return a report (days, from each submission)
+            $turnaround = collect();
+            foreach ($subs as $s) {
+                $open = null;
+                foreach ($s->history as $e) {
+                    if (in_array($e->action, ['submitted', 'resubmitted'], true)) $open = $e->at;
+                    elseif ($open && in_array($e->action, ['registered', 'returned'], true)) {
+                        $turnaround->push(['program' => $s->program, 'action' => $e->action, 'days' => round($open->diffInMinutes($e->at) / 1440, 1)]);
+                        $open = null;
+                    }
+                }
+            }
+
+            $perOffice = [];
+            foreach ($offices as $program => $short) {
+                $os = $subs->where('program', $program);
+                $timed = $os->filter(fn($s) => $s->days_late !== null);
+                $t = $turnaround->where('program', $program);
+                $perOffice[$program] = [
+                    'office'       => $short,
+                    'reports'      => $os->count(),
+                    'on_time_rate' => $timed->count() ? round($timed->where('days_late', 0)->count() / $timed->count() * 100) : 0,
+                    'avg_late'     => round((float) $timed->filter(fn($s) => $s->days_late > 0)->avg('days_late'), 1),
+                    'returned'     => $os->sum('times_returned'),
+                    'review_days'  => $t->count() ? round($t->avg('days'), 1) : null,
+                    'evidence'     => $os->sum('files'),
+                ];
+            }
+
+            $stages = collect(FmMonitor::STAGES)->map(fn($label, $k) => $subs->where('stage', $k)->count());
+
+            $evidenceByCategory = collect();
+            if (FmMonitor::has('ebar_attachments') && \Illuminate\Support\Facades\Schema::connection(FmMonitor::CONN)->hasColumn('ebar_attachments', 'category')) {
+                $evidenceByCategory = FmMonitor::db()->table('ebar_attachments')
+                    ->selectRaw("COALESCE(NULLIF(category, ''), 'Uncategorised') as category, COUNT(*) as n")
+                    ->groupByRaw("COALESCE(NULLIF(category, ''), 'Uncategorised')")->orderByDesc('n')->limit(10)->pluck('n', 'category');
+            }
+
+            // KPI and target changes per month, with blocked attempts
+            $kpi = FmMonitor::kpiLog(2000);
+            $kpiMonthly = [
+                'changes' => $months->map(fn($m) => $kpi->filter(fn($l) => !$l->blocked && $l->at && $monthKey($l->at) === $monthKey($m))->count())->values(),
+                'blocked' => $months->map(fn($m) => $kpi->filter(fn($l) => $l->blocked && $l->at && $monthKey($l->at) === $monthKey($m))->count())->values(),
+            ];
+
+            // Offices registered per quarter, this year and last year
+            $year = (int) now()->year;
+            $quarterly = [];
+            foreach ([$year - 1, $year] as $y) {
+                $quarterly[$y] = collect([1, 2, 3, 4])->map(fn($q) => $subs->where('year', $y)->where('quarter', $q)->where('stage', 'registered')->pluck('program')->unique()->count())->values();
+            }
+
+            $timed = $subs->filter(fn($s) => $s->days_late !== null);
+            $totals = [
+                'reports'      => $subs->count(),
+                'on_time_rate' => $timed->count() ? round($timed->where('days_late', 0)->count() / $timed->count() * 100) : null,
+                'review_days'  => $turnaround->count() ? round($turnaround->avg('days'), 1) : null,
+                'return_rate'  => $turnaround->count() ? round($turnaround->where('action', 'returned')->count() / $turnaround->count() * 100) : null,
+                'evidence'     => $subs->sum('files'),
+            ];
+
+            return compact('monthly', 'perOffice', 'stages', 'evidenceByCategory', 'kpiMonthly', 'quarterly', 'totals', 'year');
+        });
+    }
+
     public function fmSystem()
     {
         return $this->fmPage('monitoring.fm-system', 'system', function () {
@@ -350,7 +421,6 @@ class MonitoringController extends Controller
         $surveys     = $this->getSurveys();
         $total       = $surveys->count();
         $validated   = $surveys->where('status','validated')->count();
-        $forReview   = $surveys->where('status','for_review')->count();
         $pending     = $surveys->where('status','pending')->count();
 
         $municipalities = $surveys->pluck('municipality')->unique()->sort()->values();
@@ -358,7 +428,7 @@ class MonitoringController extends Controller
         $landTypes      = $surveys->flatMap(fn($s) => $s->land_types)->unique()->sort()->values();
 
         return view('monitoring.gis-parcels', compact(
-            'surveys','total','validated','forReview','pending',
+            'surveys','total','validated','pending',
             'municipalities','barangays','landTypes'
         ));
     }
@@ -398,7 +468,6 @@ class MonitoringController extends Controller
         
         $total     = $surveys->count();
         $validated = $surveys->where('status','validated')->count();
-        $forReview = $surveys->where('status','for_review')->count();
         $pending   = $surveys->where('status','pending')->count();
         $totalAreaHa = round($surveys->sum('area_ha'), 2);
         $totalLots   = $surveys->sum('lot_count');
@@ -410,7 +479,6 @@ class MonitoringController extends Controller
             'lots'         => $g->sum('lot_count'),
             'area_ha'      => round($g->sum('area_ha'), 2),
             'validated'    => $g->where('status','validated')->count(),
-            'for_review'   => $g->where('status','for_review')->count(),
             'pending'      => $g->where('status','pending')->count(),
         ])->sortByDesc('surveys')->values();
 
@@ -437,7 +505,7 @@ class MonitoringController extends Controller
          ->orderByDesc('yr')->get();
 
         return view('monitoring.gis-reports', compact(
-            'surveys','total','validated','forReview','pending',
+            'surveys','total','validated','pending',
             'totalAreaHa','totalLots','byMuni',
             'mpiTarget','mpiRate','gisStaff',
             'monthly','annualYears'
@@ -503,7 +571,6 @@ class MonitoringController extends Controller
         $totalAreaHa   = round($surveys->sum('area_ha'), 4);
         $totalLots     = $surveys->sum('lot_count');
         $validated     = $surveys->where('status', 'validated')->count();
-        $forReview     = $surveys->where('status', 'for_review')->count();
         $pending       = $surveys->where('status', 'pending')->count();
 
         // Municipality breakdown of filtered results
@@ -522,7 +589,7 @@ class MonitoringController extends Controller
 
         return view('monitoring.gis-land-report', compact(
             'surveys','totalSurveys','totalAreaHa','totalLots',
-            'validated','forReview','pending','byMuni','allMunis',
+            'validated','pending','byMuni','allMunis',
             'filters','generated'
         ));
     }
