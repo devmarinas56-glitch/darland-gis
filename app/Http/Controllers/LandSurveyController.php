@@ -46,6 +46,36 @@ class LandSurveyController extends Controller
         return view('land-records.index', ['surveys' => collect(), 'mode' => 'record', 'record' => $survey]);
     }
 
+    /** One plot's own page: its details, where it sits in the record, and its files. */
+    public function plot(LandSurvey $survey, \App\Models\SurveyLot $lot)
+    {
+        abort_unless((int) $lot->land_survey_id === (int) $survey->id, 404);
+
+        $lots = \App\Models\SurveyLot::where('land_survey_id', $survey->id)
+            ->withCount('attachments')->orderBy('lot_number')->get();
+        $lot = $lots->firstWhere('id', $lot->id);
+
+        $files = \App\Models\SurveyAttachment::select(\App\Models\SurveyAttachment::META)
+            ->where('survey_lot_id', $lot->id)->with('uploader:id,name')->orderByDesc('created_at')->get();
+        $recordFiles = \App\Models\SurveyAttachment::select(\App\Models\SurveyAttachment::META)
+            ->where('land_survey_id', $survey->id)->whereNull('survey_lot_id')->with('uploader:id,name')->orderByDesc('created_at')->get();
+
+        $people = \App\Models\User::whereIn('id', array_filter([$survey->created_by, $lot->divided_by]))->pluck('name', 'id');
+
+        return view('land-records.plot', [
+            'survey'      => $survey,
+            'lot'         => $lot,
+            'lots'        => $lots,
+            'parent'      => $lot->parent_lot_id ? $lots->firstWhere('id', $lot->parent_lot_id) : null,
+            'children'    => $lots->where('parent_lot_id', $lot->id)->values(),
+            'files'       => $files,
+            'recordFiles' => $recordFiles,
+            'postedBy'    => $people[$survey->created_by] ?? null,
+            'dividedBy'   => $people[$lot->divided_by] ?? null,
+            'canEdit'     => !in_array(auth()->user()->role, ['monitoring', 'fms']),
+        ]);
+    }
+
     // ── Create a new LSN with lots ───────────────────────────────
     public function store(Request $request)
     {
@@ -817,7 +847,7 @@ class LandSurveyController extends Controller
             'name'         => ['required', 'string', 'max:200'],
             'municipality' => ['required', 'string', 'max:100'],
             'province'     => ['nullable', 'string', 'max:100'],
-            'pin_type'     => ['nullable', 'in:barangay,other,landmark'],
+            'pin_type'     => ['nullable', 'in:barangay,other'],
             'lat'          => ['required', 'numeric'],
             'lng'          => ['required', 'numeric'],
         ]);

@@ -387,7 +387,7 @@
         .btn-del { padding: 11px 26px; background: #c62828; color: white; border: none; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer; }
         .btn-del:hover { background: #b71c1c; }
             /* ── Plot details panel (right side, between the zoom buttons and the legend) ── */
-        .plot-panel { position: absolute; top: 132px; right: 14px; bottom: 110px; width: 380px; max-width: calc(100% - 300px);
+        .plot-panel { position: absolute; top: 132px; right: 14px; max-height: calc(100% - 245px); width: 360px; max-width: calc(100% - 300px);
             z-index: 450; background: white; border-radius: 12px; box-shadow: 0 6px 28px rgba(0,0,0,0.22);
             display: none; flex-direction: column; overflow: hidden; }
         .plot-panel.open { display: flex; animation: ppIn .16s ease-out; }
@@ -420,6 +420,7 @@
         .pp-primary { background: #1a2744; color: white; } .pp-ghost { background: white; color: #1a2744; border: 1px solid #d6dbe8; }
         .pp-danger { background: #ffebee; color: #c62828; }
         .pp-empty { font-size: 12.5px; color: #aaa; padding: 6px 0; }
+        .pp-more { margin-top: 14px; font-size: 12px; color: #6b7592; background: #f5f7fc; border-radius: 8px; padding: 8px 10px; }
         @media (max-width: 900px) { .plot-panel { left: 14px; width: auto; max-width: none; top: auto; bottom: 14px; height: 55%; } }
         .map-area .leaflet-top { top: 52px; }   /* keep the zoom buttons below the title bar */
         /* ── Landmarks ── */
@@ -427,6 +428,22 @@
             background: white; color: #7b1fa2; font-size: 12px; font-weight: 700; cursor: pointer; font-family: inherit; }
         .lm-add-btn:hover { background: #f3e5f5; }
         .lm-add-btn.on { background: #7b1fa2; color: white; }
+        .lm-add-btn.plot { border-color: #2e7d32; color: #2e7d32; text-decoration: none; }
+        .lm-add-btn.plot:hover { background: #e8f5e9; }
+        .lm-add-btn.pin { border-color: #e53935; color: #c62828; }
+        .lm-add-btn.pin:hover { background: #ffebee; }
+        .lm-add-btn.pin.on { background: #e53935; color: white; }
+        .brgy-pin-marker { display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50% 50% 50% 0;
+            background: #e53935; color: white; font-size: 9px; font-weight: 700; transform: rotate(-45deg); box-shadow: 0 2px 6px rgba(0,0,0,0.35);
+            border: 2px solid white; cursor: pointer; }
+        .brgy-pin-marker span { transform: rotate(45deg); }
+        .brgy-pin-marker.sel { outline: 3px solid #ffd600; }
+        .pin-type { display: flex; gap: 8px; }
+        .pin-type label { display: flex; align-items: center; gap: 6px; cursor: pointer; font-size: 13px; padding: 7px 12px; border: 1.5px solid #ddd; border-radius: 7px;
+            background: #f5f5f5; color: #888; font-weight: 600; flex: 1; justify-content: center; margin: 0; }
+        .pin-type label.on-brgy { border-color: #e53935; background: #ffeaea; color: #c62828; }
+        .pin-type label.on-other { border-color: #ff9800; background: #fff3e0; color: #e65100; }
+        .muni-hint { display: none; font-size: 11px; color: #2e7d32; background: #e8f5e9; border-radius: 5px; padding: 4px 8px; margin-top: 4px; }
         .lm-hint { position: absolute; top: 64px; left: 50%; transform: translateX(-50%); z-index: 460; background: #1a2744; color: white;
             font-size: 12.5px; font-weight: 600; padding: 8px 14px; border-radius: 18px; box-shadow: 0 3px 12px rgba(0,0,0,.25); display: none; }
         .lm-hint.show { display: block; }
@@ -491,7 +508,10 @@
             <div class="map-title-bar">
                 <span><i class="fas fa-map" style="color:#1a2744;font-size:15px"></i> Mapa Viewer</span>
                 <div class="layer-chips">
-                    <button type="button" class="lm-add-btn" id="lmAddBtn" onclick="toggleAddLandmark()" title="Place a landmark on the map"><i class="fas fa-map-pin"></i> Add landmark</button>
+                    @if(!in_array(auth()->user()->role, ['monitoring', 'fms']))
+                    <a class="lm-add-btn plot" id="plotAddBtn" href="/land-records/new" onclick="return goAddPlot()" title="Draw a new plot in Land Records"><i class="fas fa-draw-polygon"></i> Add plot</a>
+                    <button type="button" class="lm-add-btn pin" id="lmAddBtn" onclick="toggleAddLandmark()" title="Place a landmark pin on the map"><i class="fas fa-map-pin"></i> Add landmark</button>
+                    @endif
                     <div class="layer-chip active" id="chip-satellite" onclick="switchLayer('satellite')">Satellite</div>
                     <div class="layer-chip" id="chip-street" onclick="switchLayer('street')">Street</div>
                     <div class="layer-chip" id="chip-topo" onclick="switchLayer('topo')">Topo</div>
@@ -506,7 +526,7 @@
 
             <!-- Map -->
             <div id="map"></div>
-            <div class="lm-hint" id="lmHint"><i class="fas fa-crosshairs"></i> Click the map where the landmark is <button type="button" onclick="cancelAddLandmark()">Cancel</button></div>
+            <div class="lm-hint" id="lmHint"><i class="fas fa-crosshairs"></i> Click the map where the pin goes <button type="button" onclick="cancelAddLandmark()">Cancel</button></div>
 
             <!-- Loading indicator -->
             <div class="map-loader" id="mapLoader">
@@ -544,8 +564,8 @@
                 <div class="legend-title">Map Legend</div>
                 <div class="legend-row"><div class="legend-dot" style="background:#2979ff"></div>Survey boundary</div>
                 <div class="legend-row"><div class="legend-dot" style="background:#43a047"></div>Individual lot</div>
-                <div class="legend-row"><div class="legend-dot" style="background:#7b1fa2"></div>Landmark</div>
                 <div class="legend-row"><div class="legend-dot" style="background:#e53935"></div>Barangay pin</div>
+                <div class="legend-row"><div class="legend-dot" style="background:#ff9800"></div>Other location pin</div>
             </div>
 
         </div><!-- /map-area -->
@@ -581,35 +601,48 @@
         </div>
     </div>
 
-    <!-- Add landmark modal -->
+    <!-- Add landmark pin modal (same fields as the Land Records "Add Pin") -->
     <div class="overlay" id="lmModal">
         <div class="modal-card">
-            <h3>Add Landmark</h3>
+            <h3><i class="fas fa-map-pin" style="color:#e53935;margin-right:7px"></i>Add Pin</h3>
             <div class="sub" id="lmCoords"></div>
             <div class="alert-error" id="lmError" style="display:none"></div>
             <form onsubmit="saveLandmark(event)">
                 <div class="form-row">
-                    <label>Name</label>
-                    <input type="text" id="lmName" maxlength="200" required placeholder="e.g. Barangay hall, irrigation canal, chapel">
+                    <label>Pin Type</label>
+                    <div class="pin-type">
+                        <label id="lmTypeBrgy" class="on-brgy"><input type="radio" name="lmType" value="barangay" checked onchange="setPinType('barangay')" style="accent-color:#e53935;width:auto"> <i class="fas fa-map-pin"></i> Barangay</label>
+                        <label id="lmTypeOther"><input type="radio" name="lmType" value="other" onchange="setPinType('other')" style="accent-color:#ff9800;width:auto"> <i class="fas fa-location-dot"></i> Other</label>
+                    </div>
                 </div>
-                <div class="form-grid">
-                    <div class="form-row">
-                        <label>Type</label>
-                        <select id="lmType">
-                            <option value="landmark">Landmark</option>
-                            <option value="barangay">Barangay</option>
-                            <option value="other">Other location</option>
-                        </select>
-                    </div>
-                    <div class="form-row">
-                        <label>Municipality</label>
-                        <input type="text" id="lmMuni" maxlength="100" required list="lmMuniList" placeholder="Municipality">
-                        <datalist id="lmMuniList"></datalist>
-                    </div>
+                <div class="form-row">
+                    <label>Municipality / City <span style="color:#e53935">*</span></label>
+                    <select id="lmMuni" required onchange="loadBarangaySuggestions(this.value)">
+                        <option value="">— Select Municipality —</option>
+                        @foreach(['Alaminos City','Dagupan City','San Carlos City','Urdaneta City','Agno','Aguilar','Alcala','Anda','Asingan','Balungao','Bani','Basista','Bautista',
+                                  'Bayambang','Binalonan','Binmaley','Bolinao','Bugallon','Burgos','Calasiao','Dasol','Infanta','Labrador','Laoac','Lingayen','Mabini',
+                                  'Malasiqui','Manaoag','Mangaldan','Mangatarem','Mapandan','Natividad','Pozorrubio','Rosales','San Fabian','San Jacinto','San Manuel',
+                                  'San Nicolas','San Quintin','Santa Barbara','Santa Maria','Santo Tomas','Sison','Sual','Tayug','Umingan','Urbiztondo','Villasis'] as $m)<option value="{{ $m }}">{{ $m }}</option>@endforeach
+                    </select>
+                    <div class="muni-hint" id="lmMuniHint"><i class="fas fa-magic"></i> <span></span></div>
+                </div>
+                <div class="form-row" id="lmBrgyRow">
+                    <label>Barangay Name <span style="color:#e53935">*</span></label>
+                    <input type="text" id="lmBrgyName" maxlength="200" list="lmBrgyList" autocomplete="off" placeholder="Type the barangay name">
+                    <datalist id="lmBrgyList"></datalist>
+                    <div style="font-size:10.5px;color:#aaa;margin-top:3px">Existing barangays are suggested, or enter a new one.</div>
+                </div>
+                <div class="form-row" id="lmOtherRow" style="display:none">
+                    <label>Location Name <span style="color:#e53935">*</span></label>
+                    <input type="text" id="lmOtherName" maxlength="200" placeholder="e.g. DAR Office, Covered Court">
+                </div>
+                <div class="form-row">
+                    <label style="color:#aaa">Province</label>
+                    <input type="text" value="Pangasinan" readonly style="background:#f5f5f5;color:#aaa;cursor:default">
                 </div>
                 <div class="modal-actions">
                     <button type="button" class="btn-ghost" onclick="closeLandmarkModal()">Cancel</button>
-                    <button type="submit" class="btn-primary" id="lmSave">Save Landmark</button>
+                    <button type="submit" class="btn-primary" id="lmSave" style="background:#e53935"><i class="fas fa-map-pin"></i> Save Pin</button>
                 </div>
             </form>
         </div>
@@ -632,6 +665,8 @@
     <script>
         const CSRF       = '{{ csrf_token() }}';
         const IS_ADMIN   = {{ auth()->user()->role === 'admin' ? 'true' : 'false' }};
+        const URL_LOT    = parseInt(new URLSearchParams(location.search).get('lot')) || null;
+        const CAN_EDIT   = {{ !in_array(auth()->user()->role, ['monitoring', 'fms']) ? 'true' : 'false' }};
         const USER_ID    = {{ auth()->id() }};
 
         // ── Tile layers ──────────────────────────────────────────
@@ -735,6 +770,7 @@
                             weight:      1.5,
                         });
 
+                        layer._lotId = lot.id;
                         // Clicking a plot opens its details in the corner panel
                         layer.on('click', function(e) { L.DomEvent.stopPropagation(e); openPlotPanel(survey, lot, layer, color); });
 
@@ -785,9 +821,9 @@
                             zIndexOffset: -100,
                         }).addTo(map);
 
-                        surveyLayers[survey.id] = { boundary, lots: lotLayers, label, data: survey };
+                        surveyLayers[survey.id] = { boundary, lots: lotLayers, label, data: survey, color };
                     } catch(e) {
-                        surveyLayers[survey.id] = { lots: lotLayers, boundary: null, label: null, data: survey };
+                        surveyLayers[survey.id] = { lots: lotLayers, boundary: null, label: null, data: survey, color };
                     }
                 }
             });
@@ -797,8 +833,8 @@
             document.getElementById('statLots').textContent = totalLots;
             document.getElementById('statHa').textContent = (totalArea / 10000).toFixed(1);
 
-            // Fit map to all layers if we have data
-            if (Object.keys(surveyLayers).length > 0) {
+            // Fit map to all layers if we have data (not when opened on one plot with ?lot=)
+            if (Object.keys(surveyLayers).length > 0 && !(URL_LOT && !window._lotOpened)) {
                 const allLayers = Object.values(surveyLayers).flatMap(s => s.lots);
                 if (allLayers.length > 0) {
                     try { map.fitBounds(L.featureGroup(allLayers).getBounds(), { padding: [40, 40] }); } catch(e) {}
@@ -848,46 +884,32 @@
             document.getElementById('ppBody').innerHTML = `
                 <div class="pp-chips">
                     <span class="pp-chip">${escHtml(landTypeLabel(lot.land_type))}</span>
+                    <span class="pp-chip" style="background:#e8f5e9;color:#2e7d32">${areaHa} ha</span>
                     ${lot.is_divided || kids.length ? `<span class="pp-chip" style="background:#fff3e0;color:#e65100">Divided into ${kids.length}</span>` : ''}
-                    ${parent ? `<span class="pp-chip" style="background:#f3e5f5;color:#7b1fa2">Sub-lot of Lot ${escHtml(parent.lot_number)}</span>` : ''}
-                    ${status ? `<span class="pp-chip" style="background:#e8f5e9;color:#2e7d32">${escHtml(status)}</span>` : ''}
-                    <span class="pp-chip" id="ppAttCount"><i class="fas fa-paperclip"></i> ${lot.attachment_count ?? 0}</span>
+                    ${parent ? `<span class="pp-chip" style="background:#f3e5f5;color:#7b1fa2">Part of Lot ${escHtml(parent.lot_number)}</span>` : ''}
+                    <span class="pp-chip"><i class="fas fa-paperclip"></i> ${lot.attachment_count ?? 0} file${(lot.attachment_count ?? 0) == 1 ? '' : 's'}</span>
                 </div>
-
                 <div class="pp-sec">Plot</div>
                 <div class="pp-grid">
                     <div><small>Lot owner</small>${escHtml(lot.owner_name || '—')}</div>
                     <div><small>Lot number</small>${escHtml(lot.lot_number)}</div>
                     <div><small>Area</small>${fmtNum(lot.area, 2)} sqm</div>
-                    <div><small>Hectares</small>${areaHa} ha</div>
                     <div><small>Land type</small>${escHtml(landTypeLabel(lot.land_type))}</div>
-                    <div><small>Added</small>${fmtDate(lot.created_at)}</div>
-                    ${lot.divided_at ? `<div class="wide"><small>Divided</small>${fmtDate(lot.divided_at)}</div>` : ''}
                 </div>
-                ${lot.notes ? `<div class="pp-sec">Notes</div><div class="pp-notes">${escHtml(lot.notes)}</div>` : ''}
-
                 <div class="pp-sec">Land record</div>
                 <div class="pp-grid">
                     <div><small>LSN</small>${escHtml(survey.lsn)}</div>
-                    <div><small>Original owner</small>${escHtml(survey.original_owner || '—')}</div>
                     <div><small>Municipality</small>${escHtml(survey.municipality || '—')}</div>
-                    <div><small>Date registered</small>${fmtDate(survey.date_registered)}</div>
-                    <div><small>Lots in record</small>${fmtNum(survey.lot_count)}</div>
-                    <div><small>Record area</small>${fmtNum(survey.total_area, 2)} sqm</div>
+                    <div class="wide"><small>Original owner</small>${escHtml(survey.original_owner || '—')}</div>
                 </div>
-                ${survey.notes ? `<div class="pp-notes" style="margin-top:8px">${escHtml(survey.notes)}</div>` : ''}
-
-                <div class="pp-sec">Attachments</div>
-                <div id="ppAtt"><div class="pp-empty"><i class="fas fa-spinner fa-spin"></i> Loading…</div></div>`;
+                <div class="pp-more"><i class="fas fa-circle-info"></i> Open the plot page for its full details, map, files and history.</div>`;
 
             document.getElementById('ppActions').innerHTML = `
-                <a class="pp-btn pp-primary" href="/land-records/${survey.id}?lot=${lot.id}"><i class="fas fa-up-right-from-square"></i> Open record</a>
+                <a class="pp-btn pp-primary" href="/land-records/${survey.id}/plots/${lot.id}"><i class="fas fa-file-lines"></i> View plot page</a>
                 <button class="pp-btn pp-ghost" onclick="zoomToPlot()"><i class="fas fa-crosshairs"></i> Zoom to plot</button>
-                ${IS_ADMIN ? `<button class="pp-btn pp-ghost" onclick="openEdit(${lot.id}, ${lot.lot_number}, '${escJs(lot.owner_name)}', '${escJs(lot.notes || '')}', '${escJs(survey.lsn)}')"><i class="fas fa-pen"></i> Edit</button>
-                <button class="pp-btn pp-danger" onclick="openDelete(${lot.id})"><i class="fas fa-trash"></i> Delete</button>` : ''}`;
+                ${CAN_EDIT ? `<a class="pp-btn pp-ghost" href="/land-records/${survey.id}?lot=${lot.id}"><i class="fas fa-pen"></i> Edit in Land Records</a>` : ''}`;
 
             document.getElementById('plotPanel').classList.add('open');
-            loadPlotAttachments(lot.id);
         }
 
         async function loadPlotAttachments(lotId) {
@@ -917,7 +939,7 @@
         }
 
         function zoomToPlot() {
-            if (selectedPlotLayer) map.fitBounds(selectedPlotLayer.getBounds(), { padding: [60, 60], maxZoom: 19 });
+            if (selectedPlotLayer) map.fitBounds(selectedPlotLayer.getBounds(), { padding: [60, 60], maxZoom: 18 });
         }
 
         function closePlotPanel() {
@@ -1065,8 +1087,8 @@
             } catch(e) {}
         }
 
-        // ── Landmarks (location pins) ────────────────────────────
-        const LM_TYPES = { landmark: ['Landmark', '#7b1fa2', 'fa-landmark'], barangay: ['Barangay', '#e53935', 'fa-flag'], other: ['Other location', '#ff9800', 'fa-map-pin'] };
+        // ── Landmark pins (same types and look as the Land Records pins) ──
+        const LM_TYPES = { barangay: ['Barangay', '#e53935'], other: ['Other Location', '#ff9800'] };
         let allPins = [];
         const pinMarkers = {};      // id → marker
         let selectedPinId = null;
@@ -1074,9 +1096,9 @@
         let pendingLatLng = null;
 
         function pinIcon(pin, selected) {
-            const [, color, icon] = LM_TYPES[pin.pin_type] || LM_TYPES.other;
-            return L.divIcon({ className: '', iconSize: [26, 26], iconAnchor: [13, 26],
-                html: `<div class="lm-marker${selected ? ' sel' : ''}" style="background:${color}"><i class="fas ${icon}"></i></div>` });
+            const [, color] = LM_TYPES[pin.pin_type] || LM_TYPES.other;
+            return L.divIcon({ className: '', iconSize: [22, 22], iconAnchor: [11, 22],
+                html: `<div class="brgy-pin-marker${selected ? ' sel' : ''}" style="background:${color}"><span>${escHtml((pin.name || '?').charAt(0).toUpperCase())}</span></div>` });
         }
 
         async function loadPins() {
@@ -1100,6 +1122,13 @@
             });
         }
 
+        // "Add plot" opens Land Records, where the plot is drawn, starting at the area being viewed
+        function goAddPlot() {
+            const c = map.getCenter();
+            location.href = `/land-records/new?lat=${c.lat.toFixed(6)}&lng=${c.lng.toFixed(6)}&z=${map.getZoom()}`;
+            return false;
+        }
+
         function toggleAddLandmark() { addingLandmark ? cancelAddLandmark() : startAddLandmark(); }
         function startAddLandmark() {
             addingLandmark = true;
@@ -1110,25 +1139,54 @@
         }
         function cancelAddLandmark() {
             addingLandmark = false;
-            document.getElementById('lmAddBtn').classList.remove('on');
+            const b = document.getElementById('lmAddBtn'); if (b) b.classList.remove('on');
             document.getElementById('lmHint').classList.remove('show');
             document.querySelector('.map-area').classList.remove('map-picking');
+        }
+
+        function setPinType(type) {
+            const brgy = type === 'barangay';
+            document.querySelector(`input[name="lmType"][value="${type}"]`).checked = true;
+            document.getElementById('lmTypeBrgy').className = brgy ? 'on-brgy' : '';
+            document.getElementById('lmTypeOther').className = brgy ? '' : 'on-other';
+            document.getElementById('lmBrgyRow').style.display = brgy ? '' : 'none';
+            document.getElementById('lmOtherRow').style.display = brgy ? 'none' : '';
+            document.getElementById('lmSave').style.background = brgy ? '#e53935' : '#ff9800';
+        }
+
+        async function loadBarangaySuggestions(muni) {
+            document.getElementById('lmMuniHint').style.display = 'none';
+            const list = document.getElementById('lmBrgyList');
+            list.innerHTML = '';
+            if (!muni) return;
+            try {
+                const res = await fetch('/api/barangays?municipality=' + encodeURIComponent(muni), { headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF } });
+                const names = [...new Set(((await res.json()).barangays || []).map(b => b.name).filter(Boolean))].sort();
+                list.innerHTML = names.map(n => `<option value="${escHtml(n)}">`).join('');
+            } catch (e) {}
         }
 
         function openLandmarkModal(latlng) {
             pendingLatLng = latlng;
             cancelAddLandmark();
+            setPinType('barangay');
+            document.getElementById('lmBrgyName').value = '';
+            document.getElementById('lmOtherName').value = '';
+            document.getElementById('lmCoords').textContent = `Lat: ${latlng.lat.toFixed(6)} · Lng: ${latlng.lng.toFixed(6)}`;
+            document.getElementById('lmError').style.display = 'none';
             // Suggest the municipality of the nearest land record
             const near = nearestSurveys(latlng.lat, latlng.lng, 1)[0];
-            const munis = [...new Set(allSurveys.map(s => s.municipality).concat(allPins.map(p => p.municipality)).filter(Boolean))].sort();
-            document.getElementById('lmMuniList').innerHTML = munis.map(m => `<option value="${escHtml(m)}">`).join('');
-            document.getElementById('lmName').value = '';
-            document.getElementById('lmType').value = 'landmark';
-            document.getElementById('lmMuni').value = near && near.survey.municipality ? near.survey.municipality : '';
-            document.getElementById('lmCoords').textContent = `Location: ${latlng.lat.toFixed(6)}, ${latlng.lng.toFixed(6)}`;
-            document.getElementById('lmError').style.display = 'none';
+            const sel = document.getElementById('lmMuni');
+            const muni = near && near.survey.municipality && [...sel.options].some(o => o.value === near.survey.municipality) ? near.survey.municipality : '';
+            sel.value = muni;
+            loadBarangaySuggestions(muni);
+            if (muni) {
+                const hint = document.getElementById('lmMuniHint');
+                hint.querySelector('span').textContent = 'Auto-detected from the nearest land record (' + near.survey.lsn + ')';
+                setTimeout(() => { hint.style.display = 'block'; }, 0);
+            }
             document.getElementById('lmModal').classList.add('show');
-            setTimeout(() => document.getElementById('lmName').focus(), 50);
+            setTimeout(() => document.getElementById('lmBrgyName').focus(), 50);
         }
         function closeLandmarkModal() { document.getElementById('lmModal').classList.remove('show'); pendingLatLng = null; }
 
@@ -1136,17 +1194,18 @@
             e.preventDefault();
             if (!pendingLatLng) return;
             const err = document.getElementById('lmError'), btn = document.getElementById('lmSave');
+            const type = document.querySelector('input[name="lmType"]:checked').value;
+            const muni = document.getElementById('lmMuni').value.trim();
+            const name = (document.getElementById(type === 'barangay' ? 'lmBrgyName' : 'lmOtherName').value || '').trim();
+            const fail = msg => { err.textContent = msg; err.style.display = 'block'; };
+            if (!muni) return fail('Please select a municipality/city first.');
+            if (!name) return fail(type === 'barangay' ? 'Please enter the barangay name.' : 'Please enter a location name.');
             btn.disabled = true;
             try {
                 const res = await fetch('/api/pins', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': CSRF, 'Accept': 'application/json' },
-                    body: JSON.stringify({
-                        name: document.getElementById('lmName').value.trim(),
-                        municipality: document.getElementById('lmMuni').value.trim(),
-                        pin_type: document.getElementById('lmType').value,
-                        lat: pendingLatLng.lat, lng: pendingLatLng.lng,
-                    }),
+                    body: JSON.stringify({ name, municipality: muni, province: 'Pangasinan', pin_type: type, lat: pendingLatLng.lat, lng: pendingLatLng.lng }),
                 });
                 const data = await res.json();
                 if (res.ok && data.success) {
@@ -1154,13 +1213,9 @@
                     allPins.unshift(data.pin);
                     renderPins();
                     openPinPanel(data.pin.id);
-                } else {
-                    err.textContent = data.message || 'Could not save the landmark.';
-                    err.style.display = 'block';
-                }
+                } else fail(data.message || 'Could not save the pin.');
             } catch (x) {
-                err.textContent = 'Network error. Please try again.';
-                err.style.display = 'block';
+                fail('Network error. Please try again.');
             } finally { btn.disabled = false; }
         }
 
@@ -1201,7 +1256,7 @@
             document.getElementById('ppTitle').textContent = pin.name;
             document.getElementById('ppSub').textContent = typeLabel + (pin.municipality ? ' · ' + pin.municipality : '');
             document.getElementById('ppBody').innerHTML = `
-                <div class="pp-chips"><span class="pp-chip" style="background:${color}1f;color:${color}">${escHtml(typeLabel)}</span></div>
+                <div class="pp-chips"><span class="pp-chip" style="background:${color}1f;color:${color}"><i class="fas fa-map-pin"></i> ${escHtml(typeLabel)} pin</span></div>
                 <div class="pp-sec">Landmark</div>
                 <div class="pp-grid">
                     <div class="wide"><small>Name</small>${escHtml(pin.name)}</div>
@@ -1216,7 +1271,7 @@
                 ${near.length ? near.map(n => `<div class="lm-near" onclick="zoomToSurvey(${n.survey.id})"><b>${escHtml(n.survey.lsn)}</b><div style="flex:1;color:#666;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escHtml(n.survey.original_owner || '')}</div><span>${n.dist < 1 ? 'on this record' : fmtDist(n.dist)}</span></div>`).join('')
                               : '<div class="pp-empty">No land records on the map yet.</div>'}`;
             document.getElementById('ppActions').innerHTML = `
-                <button class="pp-btn pp-primary" onclick="zoomToPin()"><i class="fas fa-crosshairs"></i> Zoom to landmark</button>
+                <button class="pp-btn pp-primary" onclick="zoomToPin()"><i class="fas fa-crosshairs"></i> Zoom to pin</button>
                 <a class="pp-btn pp-ghost" href="https://www.google.com/maps?q=${lat},${lng}" target="_blank" rel="noopener"><i class="fas fa-location-arrow"></i> Google Maps</a>
                 ${IS_ADMIN ? `<button class="pp-btn pp-danger" onclick="deletePin(${pin.id})"><i class="fas fa-trash"></i> Delete</button>` : ''}`;
             document.getElementById('plotPanel').classList.add('open');
@@ -1236,18 +1291,34 @@
 
         async function deletePin(id) {
             const pin = allPins.find(p => p.id === id);
-            if (!pin || !confirm('Delete the landmark "' + pin.name + '"?')) return;
+            if (!pin || !confirm('Delete the pin "' + pin.name + '"?')) return;
             try {
                 const res = await fetch('/api/pins/' + id, { method: 'DELETE', headers: { 'X-CSRF-TOKEN': CSRF, 'Accept': 'application/json' } });
-                if (!res.ok) { alert('Could not delete the landmark.'); return; }
+                if (!res.ok) { alert('Could not delete the pin.'); return; }
                 closePlotPanel();
                 allPins = allPins.filter(p => p.id !== id);
                 renderPins();
             } catch (e) { alert('Network error. Please try again.'); }
         }
 
+        // /map-viewer?lot=ID (from a plot page) selects that plot once the map is drawn
+        function openLotFromUrl() {
+            const id = URL_LOT;
+            if (!id || window._lotOpened) return;
+            for (const s of Object.values(surveyLayers)) {
+                const lot = (s.data.lots || []).find(l => l.id === id);
+                if (!lot) continue;
+                const layer = s.lots.find(l => l._lotId === id);
+                if (!layer) return;
+                window._lotOpened = true;
+                map.fitBounds(layer.getBounds(), { padding: [80, 80], maxZoom: 18, animate: false });
+                openPlotPanel(s.data, lot, layer, s.color);
+                return;
+            }
+        }
+
         // ── Boot ─────────────────────────────────────────────────
-        loadSurveys();
+        loadSurveys().then(openLotFromUrl);
         loadPins();
     </script>
 </body>
