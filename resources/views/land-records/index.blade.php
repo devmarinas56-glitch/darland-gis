@@ -4299,10 +4299,10 @@ let customPinsLayer = L.layerGroup().addTo(map);
 let customPinMarkers = []; // [{id, name, municipality, province, lat, lng, marker}]
 
 function addCustomPinToMap(pin) {
-    const isOther = (pin.pinType === 'other');
-    const pinColor = isOther ? '#ff9800' : '#e53935';
+    const isOther = (pin.pinType === 'other' || pin.pinType === 'landmark');
+    const pinColor = pin.pinType === 'landmark' ? '#7b1fa2' : (isOther ? '#ff9800' : '#e53935');
     const pinLabel = isOther ? '📍' : pin.name.charAt(0).toUpperCase();
-    const typeLabel = isOther ? 'Other Location' : 'Barangay';
+    const typeLabel = pin.pinType === 'landmark' ? 'Landmark' : (isOther ? 'Other Location' : 'Barangay');
 
     const marker = L.marker([pin.lat, pin.lng], {
         icon: L.divIcon({
@@ -4515,7 +4515,7 @@ function buildProvinceData(query = '', muniFilter = '', brgyFilter = '') {
             id:         p.id,
             name:       p.name,
             province:   p.province || 'Pangasinan',
-            type:       p.pinType === 'other' ? 'Other' : 'Barangay',
+            type:       p.pinType === 'landmark' ? 'Landmark' : (p.pinType === 'other' ? 'Other' : 'Barangay'),
             pinType:    p.pinType || 'barangay',
             lat:        p.lat,
             lng:        p.lng,
@@ -4571,9 +4571,9 @@ function renderProvinceList(query = '', muniFilter = '', brgyFilter = '') {
         const items = groups[prov];
         const total = items.length;
         const itemsHtml = items.map(function(item) {
-            const pinColor = item.type === 'Barangay' ? '#e53935' : item.pinType === 'other' ? '#ff9800' : item.type === 'City' ? '#2e7d32' : '#1a2744';
+            const pinColor = item.type === 'Barangay' ? '#e53935' : item.pinType === 'other' ? '#ff9800' : item.pinType === 'landmark' ? '#7b1fa2' : item.type === 'City' ? '#2e7d32' : '#1a2744';
             const iconCls  = item.isCustom ? 'fa-map-pin' : 'fa-map-marker-alt';
-            const badgeCls = item.pinType === 'other' ? 'other' : item.type.toLowerCase();
+            const badgeCls = (item.pinType === 'other' || item.pinType === 'landmark') ? 'other' : item.type.toLowerCase();
             const badgeTxt = item.pinType === 'other' ? 'Other' : item.type;
             const muniSub  = (item.municipality && item.type === 'Barangay')
                 ? '<span style="font-size:10px;color:#aaa;display:block;margin-top:1px">' + item.municipality + '</span>'

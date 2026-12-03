@@ -817,7 +817,7 @@ class LandSurveyController extends Controller
             'name'         => ['required', 'string', 'max:200'],
             'municipality' => ['required', 'string', 'max:100'],
             'province'     => ['nullable', 'string', 'max:100'],
-            'pin_type'     => ['nullable', 'in:barangay,other'],
+            'pin_type'     => ['nullable', 'in:barangay,other,landmark'],
             'lat'          => ['required', 'numeric'],
             'lng'          => ['required', 'numeric'],
         ]);
