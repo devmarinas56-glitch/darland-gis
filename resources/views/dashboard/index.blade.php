@@ -463,7 +463,7 @@
                         <tbody id="surveyTableBody">
                             @forelse($allSurveys as $survey)
                             <tr data-search="{{ strtolower($survey->lsn . ' ' . $survey->original_owner . ' ' . $survey->municipality) }}">
-                                <td><a href="/land-records" class="lsn-link">{{ $survey->lsn }}</a></td>
+                                <td><a href="{{ route('land-records.show', $survey) }}" class="lsn-link">{{ $survey->lsn }}</a></td>
                                 <td>{{ $survey->original_owner }}</td>
                                 <td>
                                     @if($survey->municipality)
@@ -481,7 +481,7 @@
                                 <td style="font-size:12px;color:#888">{{ $survey->created_at->format('M j, Y') }}</td>
                             </tr>
                             @empty
-                            <tr class="empty-row"><td colspan="7">No land survey records yet. <a href="/land-records" style="color:#1a2744">Add one →</a></td></tr>
+                            <tr class="empty-row"><td colspan="7">No land survey records yet. <a href="{{ route('land-records.create') }}" style="color:#1a2744">Add one →</a></td></tr>
                             @endforelse
                         </tbody>
                     </table>

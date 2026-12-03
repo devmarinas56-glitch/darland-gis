@@ -10,10 +10,40 @@ use Illuminate\Http\Request;
 class LandSurveyController extends Controller
 {
     // ── Main page ────────────────────────────────────────────────
-    public function index()
+    /** The list of land records: pick one to open its own page. */
+    public function index(Request $request)
     {
-        $surveys = LandSurvey::with('lots')->orderBy('lsn')->get();
-        return view('land-records.index', compact('surveys'));
+        $q    = trim((string) $request->input('q', ''));
+        $muni = trim((string) $request->input('municipality', ''));
+        $all  = LandSurvey::withCount(['lots', 'attachments'])->with('lots:id,land_survey_id,owner_name,area,is_divided,parent_lot_id')->orderBy('lsn')->get();
+        $surveys = $all->filter(function ($s) use ($q, $muni) {
+            if ($muni !== '' && strcasecmp((string) $s->municipality, $muni) !== 0) return false;
+            if ($q === '') return true;
+            $hay = mb_strtolower($s->lsn . ' ' . $s->original_owner . ' ' . $s->municipality . ' ' . $s->lots->pluck('owner_name')->implode(' '));
+            return str_contains($hay, mb_strtolower($q));
+        })->values();
+        // Totals count only lots that have not been divided (same rule as the map)
+        $active = fn($s) => $s->lots->filter(fn($l) => !$l->is_divided && !$s->lots->contains('parent_lot_id', $l->id));
+        $stats = [
+            'records' => $all->count(),
+            'lots'    => $all->sum(fn($s) => $active($s)->count()),
+            'area'    => $all->sum(fn($s) => $active($s)->sum('area')),
+            'munis'   => $all->pluck('municipality')->filter()->unique()->count(),
+        ];
+        $municipalities = $all->pluck('municipality')->filter()->unique()->sort()->values();
+        return view('land-records.list', compact('surveys', 'stats', 'municipalities', 'q', 'muni', 'active'));
+    }
+
+    /** The map workspace for adding a new land record. */
+    public function create()
+    {
+        return view('land-records.index', ['surveys' => collect(), 'mode' => 'workspace', 'record' => null]);
+    }
+
+    /** One land record's own page: its details, editing and its map. */
+    public function record(LandSurvey $survey)
+    {
+        return view('land-records.index', ['surveys' => collect(), 'mode' => 'record', 'record' => $survey]);
     }
 
     // ── Create a new LSN with lots ───────────────────────────────

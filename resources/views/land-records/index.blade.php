@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
@@ -394,6 +394,11 @@
     </style>
 </head>
 <body>
+@php
+    // 'record' = one land record's own page · 'workspace' = map for adding a new record
+    $mode   = $mode ?? 'workspace';
+    $record = $record ?? null;
+@endphp
 
 <aside class="sidebar">
     <div class="logo-section"><img src="{{ asset('images/Darlandicon.png') }}" alt="Logo"></div>
@@ -409,7 +414,12 @@
 
 <div class="main-content">
     <div class="top-bar">
-        <div class="page-title"><i class="fas fa-layer-group" style="margin-right:6px;color:#1a2744"></i>Land Survey Records</div>
+        <div class="page-title"><i class="fas fa-layer-group" style="margin-right:6px;color:#1a2744"></i>
+            <a href="{{ route('land-records.index') }}" style="color:#1a2744;text-decoration:none">Land Records</a>
+            <span style="color:#bbb;margin:0 6px">›</span>
+            @if($mode === 'record')<span id="recTitle">{{ $record->lsn }}</span> <span id="recSub" style="font-size:12px;font-weight:500;color:#888;margin-left:6px">{{ $record->original_owner }}{{ $record->municipality ? ' · ' . $record->municipality : '' }}</span>
+            @else<span>New land record</span>@endif
+        </div>
         <div style="display:flex;align-items:center;gap:14px">
             <i class="fas fa-bell" style="font-size:17px;color:#999;cursor:pointer"></i>
             <a href="/profile" style="display:flex;align-items:center;gap:8px;text-decoration:none">
@@ -439,7 +449,7 @@
 
             <button class="map-style-toggle" id="mapStyleToggle" onclick="toggleMapStyle()" title="Switch map style"><i class="fas fa-satellite" id="mapStyleIcon"></i></button>
             <div class="map-style-label" id="mapStyleLabel">Satellite</div>
-            @if(!in_array(auth()->user()->role, ['monitoring', 'fms']))
+            @if($mode !== 'record' && !in_array(auth()->user()->role, ['monitoring', 'fms']))
             <button class="pin-mode-btn" id="pinModeBtn" onclick="togglePinMode()" title="Drop a barangay pin on the map">
                 <i class="fas fa-map-pin"></i> <span id="pinModeBtnText">Add Pin</span>
             </button>
@@ -466,14 +476,14 @@
         <!-- Right Panel -->
         <div class="right-panel">
             <div class="panel-tabs">
-                <button class="tab-btn active" onclick="switchTab('ldc')"><i class="fas fa-calculator"></i> LDC</button>
-                <button class="tab-btn" onclick="switchTab('surveys')"><i class="fas fa-list"></i> Surveys</button>
-                <button class="tab-btn" onclick="switchTab('pins')"><i class="fas fa-map-pin"></i> Pins</button>
-                <button class="tab-btn" onclick="switchTab('stats')"><i class="fas fa-chart-bar"></i> Stats</button>
+                <button class="tab-btn {{ $mode === 'record' ? '' : 'active' }}" onclick="switchTab('ldc')" @if($mode === 'record') style="display:none" @endif><i class="fas fa-calculator"></i> LDC</button>
+                <button class="tab-btn {{ $mode === 'record' ? 'active' : '' }}" onclick="switchTab('surveys')" @if($mode !== 'record') style="display:none" @endif><i class="fas fa-file-lines"></i> Record details</button>
+                <button class="tab-btn" onclick="switchTab('pins')" @if($mode === 'record') style="display:none" @endif><i class="fas fa-map-pin"></i> Pins</button>
+                <button class="tab-btn" onclick="switchTab('stats')" @if($mode === 'record') style="display:none" @endif><i class="fas fa-chart-bar"></i> Stats</button>
             </div>
 
             <!-- ── LDC Tab ── -->
-            <div class="tab-content active" id="tab-ldc">
+            <div class="tab-content {{ $mode === 'record' ? '' : 'active' }}" id="tab-ldc">
                 <div id="ldcAlert"></div>
 
                 <!-- Mode toggle -->
@@ -750,11 +760,7 @@
             </div>
 
             <!-- ── Surveys Tab ── -->
-            <div class="tab-content" id="tab-surveys">
-                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
-                    <div style="font-size:13px;font-weight:700;color:#333">All Surveys</div>
-                    <input type="text" id="lsnSearch" class="form-input" style="width:130px;font-size:11.5px" placeholder="Search…" oninput="filterSurveys(this.value)">
-                </div>
+            <div class="tab-content {{ $mode === 'record' ? 'active' : '' }}" id="tab-surveys">
                 <div id="surveyList"><div style="text-align:center;color:#aaa;padding:30px;font-size:13px">Loading…</div></div>
             </div>
 
@@ -1215,6 +1221,11 @@ document.addEventListener('click', function(e) {
 
 let surveyLayers = {};
 let allSurveys   = [];
+// Page mode: one record's own page, or the workspace for adding a record
+const LR_MODE   = @json($mode);
+const RECORD_ID = @json($record?->id);
+const RECORD_LOT = parseInt(new URLSearchParams(location.search).get('lot')) || null;
+function recordUrl(id, lotId) { return '/land-records/' + id + (lotId ? '?lot=' + lotId : ''); }
 
 // ── Mode state ───────────────────────────────────────────────
 let currentMode = 'draw';
@@ -1760,10 +1771,7 @@ async function saveLSNDraw() {
             await loadSurveys();
             // Auto-navigate to survey detail so user can attach files immediately
             const saved = allSurveys.find(s => s.lsn === lsn);
-            if (saved) {
-                showSurveyDetail(saved);
-                switchTab('surveys');
-            }
+            if (saved) { location.href = recordUrl(saved.id); return; }
             document.getElementById('drawSaveAttachHint').style.display = 'none';
         } else {
             showAlert('error', res.message || 'Failed to save.');
@@ -1924,7 +1932,7 @@ async function saveLSNGrid() {
             await loadSurveys(); // loadSurveys already calls renderSurveyOnMap for all surveys
             // Auto-navigate to survey detail so user can attach files immediately
             const saved = allSurveys.find(s => s.lsn === lsn);
-            if (saved) { showSurveyDetail(saved); switchTab('surveys'); }
+            if (saved) { location.href = recordUrl(saved.id); return; }
         } else { showAlert('error', res.message || 'Failed.'); }
     } catch(e) { showAlert('error', e.message); }
 }
@@ -2025,7 +2033,7 @@ function renderSurveyOnMap(survey) {
         const lsnLabel = L.marker([(Math.max(...lats)), (Math.min(...lngs)+Math.max(...lngs))/2], {
             icon: L.divIcon({ className: '', html: `<div style="background:#e53935;color:white;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:700;cursor:pointer">${survey.lsn}</div>`, iconAnchor: [28,20] })
         }).addTo(map);
-        lsnLabel.on('click', () => { if (divideActive) return; map.fitBounds(bounds, {padding:[30,30]}); selectSurvey(survey.id); });
+        lsnLabel.on('click', () => { if (divideActive) return; if (LR_MODE !== 'record') { location.href = recordUrl(survey.id); return; } map.fitBounds(bounds, {padding:[30,30]}); selectSurvey(survey.id); });
 
         surveyLayers[survey.id].boundary = boundary;
         surveyLayers[survey.id].lots['_lbl'] = [lsnLabel];
@@ -2040,6 +2048,8 @@ function openLotPopup(lot, layer) {
     // Find the survey this lot belongs to
     const survey = allSurveys.find(s => (s.lots||[]).some(l => l.id === lot.id));
     if (!survey) return;
+    // In the workspace, a lot is opened on its record's own page
+    if (LR_MODE !== 'record') { location.href = recordUrl(survey.id, lot.id); return; }
 
     // Highlight briefly
     layer.setStyle({ weight: 3, color: '#e65100', fillOpacity: 0.45 });
@@ -3396,15 +3406,30 @@ function closeEditModal() { if (currentLotId) closeLotDetail(currentLotId); }
 async function loadSurveys() {
     try {
         const res = await apiFetch('/api/surveys', 'GET');
-        allSurveys = res;
+        allSurveys = LR_MODE === 'record' ? res.filter(s => s.id === RECORD_ID) : res;
         Object.values(surveyLayers).forEach(s => {
             Object.values(s.lots).forEach(ls => ls.forEach(l => map.removeLayer(l)));
             if (s.boundary) map.removeLayer(s.boundary);
         });
         surveyLayers = {};
         allSurveys.forEach(s => renderSurveyOnMap(s));
-        renderSurveyList(allSurveys);
+        if (LR_MODE !== 'record') renderSurveyList(allSurveys);
         renderStats(allSurveys);
+        if (LR_MODE === 'record') {
+            const rec = allSurveys[0];
+            if (!rec) { document.getElementById('surveyList').innerHTML = '<div style="padding:26px;text-align:center;color:#c62828">This land record no longer exists. <a href="/land-records">Back to the list</a></div>'; return; }
+            if (!(currentLotId && currentLotSurvey)) {
+                const fit = !window._recordFitted; window._recordFitted = true;
+            // Keep the page title in step with edits
+            const t = document.getElementById('recTitle'), st = document.getElementById('recSub');
+            if (t) t.textContent = rec.lsn;
+            if (st) st.textContent = rec.original_owner + (rec.municipality ? ' · ' + rec.municipality : '');
+            document.title = rec.lsn + ' — Land Records';
+                if (fit && surveyLayers[rec.id]?.boundary) map.fitBounds(surveyLayers[rec.id].boundary.getBounds(), { padding: [40, 40] });
+                showSurveyDetail(rec, RECORD_LOT && fit ? RECORD_LOT : null);
+                if (RECORD_LOT && fit) setTimeout(() => selectLotDetail(RECORD_LOT, rec.id), 120);
+            }
+        }
         // Restore selected lot detail if one was open before reload
         if (currentLotId && currentLotSurvey) {
             const restoredSurvey = allSurveys.find(s => s.id === currentLotSurvey.id);
@@ -3478,6 +3503,7 @@ function filterSurveys(q) {
 }
 
 function selectSurvey(id) {
+    if (LR_MODE !== 'record') { location.href = recordUrl(id); return; }
     if (divideActive || divideCurrentLotId) { showAlert('error', 'Finish or cancel the divide before selecting another survey.'); return; }
     document.querySelectorAll('.lsn-item').forEach(el => el.classList.remove('selected'));
     const el = document.getElementById(`lsn-item-${id}`);
@@ -3565,9 +3591,11 @@ function showSurveyDetail(survey, selectedLotId = null) {
 
     c.innerHTML =
         '<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px">' +
-        '<button onclick="if(divideActive||divideCurrentLotId){showAlert(\'error\',\'Finish or cancel the divide first.\');return;}renderSurveyList(allSurveys)" style="background:#f0f0f0;border:none;border-radius:6px;padding:4px 9px;cursor:pointer;font-size:12px"><i class="fas fa-arrow-left"></i></button>' +
-        '<div style="font-size:13px;font-weight:700;color:#1a2744">' + survey.lsn + '</div>' +
+        '<button onclick="if(divideActive||divideCurrentLotId){showAlert(\'error\',\'Finish or cancel the divide first.\');return;}location.href=\'/land-records\'" title="Back to all land records" style="background:#f0f0f0;border:none;border-radius:6px;padding:4px 9px;cursor:pointer;font-size:12px"><i class="fas fa-arrow-left"></i></button>' +
+        '<div style="font-size:13px;font-weight:700;color:#1a2744;flex:1">' + survey.lsn + '</div>' +
+        (isAdmin ? '<button onclick="openEditSurveyModal(' + survey.id + ',\'' + escJs(survey.lsn) + '\',\'' + escJs(survey.original_owner || '') + '\',\'' + escJs(survey.municipality || '') + '\',\'' + escJs((survey.date_registered || '').slice(0, 10)) + '\',\'' + escJs(survey.notes || '') + '\')" title="Edit this record\'s information" style="background:#1a2744;color:white;border:none;border-radius:6px;padding:5px 10px;cursor:pointer;font-size:11.5px;font-weight:700"><i class="fas fa-pen" style="margin-right:4px"></i>Edit details</button>' : '') +
         '</div>' +
+        (survey.notes ? '<div style="font-size:12px;color:#666;background:#fafafa;border-radius:6px;padding:6px 9px;margin-bottom:8px;white-space:pre-wrap">' + survey.notes.replace(/</g, '&lt;') + '</div>' : '') +
         '<div class="ldc-section" style="margin-bottom:8px">' +
         '<div class="stat-row"><span class="stat-lbl">Owner</span><span class="stat-val">' + survey.original_owner + '</span></div>' +
         muniRow + dateRow +
@@ -3585,6 +3613,7 @@ async function deleteSurvey(id, lsn) {
     if (!confirm(`Delete the entire survey "${lsn}" including all its lots and attachments? This cannot be undone.`)) return;
     const res = await apiFetch(`/api/surveys/${id}`, 'DELETE');
     if (res.success) {
+        if (LR_MODE === 'record') { location.href = '/land-records?deleted=' + encodeURIComponent(lsn); return; }
         await loadSurveys();
         showAlert('success', `Survey "${lsn}" deleted.`);
     }
@@ -3610,6 +3639,7 @@ async function deleteLot(lotId, label) {
             closeLotDetail(lotId);
             if (res.survey_deleted) {
                 showAlert('success', `${label} deleted — survey had no remaining plots and was also removed.`);
+                if (LR_MODE === 'record') { location.href = '/land-records?deleted=' + encodeURIComponent(label); return; }
                 await loadSurveys();
                 renderSurveyList(allSurveys);
             } else {

@@ -202,8 +202,11 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/api/reports',  [AccomplishmentReportController::class, 'store'])->name('api.reports.store');
 
     Route::get('/map-viewer', fn() => view('map.viewer'))->name('map.viewer');
+    // Land records: a list to choose from, a workspace to add a record, and one page per record
     Route::get('/land-records', [LandSurveyController::class, 'index'])->name('land-records.index');
-    Route::get('/add-record', fn() => redirect('/land-records'))->name('add-record');
+    Route::get('/land-records/new', [LandSurveyController::class, 'create'])->name('land-records.create');
+    Route::get('/land-records/{survey}', [LandSurveyController::class, 'record'])->whereNumber('survey')->name('land-records.show');
+    Route::get('/add-record', fn() => redirect('/land-records/new'))->name('add-record');
 
     // Analytics — removed from here, now lives under /monitoring/analytics
     // Profile routes
