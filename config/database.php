@@ -43,7 +43,9 @@ return [
         'fm_pgsql' => [
             'driver'         => 'pgsql',
             'url'            => null,
-            'host'           => env('FM_DB_HOST', 'ep-hidden-breeze-b36x2m5f.c-4.ap-southeast-1.aws.neon.tech'),
+            // Direct endpoint, not "-pooler": the pooler keeps prepared statements, which break
+            // with "cached plan must not change result type" after File Management migrations.
+            'host'           => str_replace('-pooler.', '.', (string) env('FM_DB_HOST', 'ep-hidden-breeze-b36x2m5f.c-4.ap-southeast-1.aws.neon.tech')),
             'port'           => env('FM_DB_PORT', '5432'),
             'database'       => env('FM_DB_DATABASE', 'neondb'),
             'username'       => env('FM_DB_USERNAME', 'neondb_owner'),
