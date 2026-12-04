@@ -391,7 +391,9 @@
         }
         .add-pin-modal h3 { font-size: 14px; font-weight: 700; color: #1a2744; margin-bottom: 14px; }
         .add-pin-coords { font-size: 11px; color: #888; background: #f5f5f5; border-radius: 6px; padding: 6px 10px; margin-bottom: 12px; }
-    </style>
+            .divide-part-label { background: rgba(26,39,68,.85); color: #fff; border: none; box-shadow: none; font-weight: 800; font-size: 11px; padding: 2px 7px; border-radius: 4px; }
+        .divide-part-label:before { display: none; }
+</style>
 </head>
 <body>
 @php
@@ -405,7 +407,8 @@
     <nav class="nav-menu">
         <a href="/dashboard"    class="nav-item"><i class="fas fa-home"></i><span>Dashboard</span></a>
         <a href="/map-viewer"   class="nav-item"><i class="fas fa-map"></i><span>Map Viewer</span></a>
-        <a href="/land-records" class="nav-item active"><i class="fas fa-layer-group"></i><span>Land Records</span></a>
+        <a href="/land-records" class="nav-item"><i class="fas fa-layer-group"></i><span>Land Records</span></a>
+        @if(!in_array(auth()->user()->role, ['monitoring', 'fms']))<a href="{{ route('land-records.create') }}" class="nav-item active"><i class="fas fa-draw-polygon"></i><span>Plotting Map</span></a>@endif
         </nav>
     <div class="logout-section">
         <a href="/logout" class="logout-btn"><i class="fas fa-sign-out-alt"></i><span>Log Out</span></a>
@@ -414,11 +417,15 @@
 
 <div class="main-content">
     <div class="top-bar">
-        <div class="page-title"><i class="fas fa-layer-group" style="margin-right:6px;color:#1a2744"></i>
+        <div class="page-title"><i class="fas fa-draw-polygon" style="margin-right:6px;color:#1a2744"></i>
+            @if($mode === 'record')
             <a href="{{ route('land-records.index') }}" style="color:#1a2744;text-decoration:none">Land Records</a>
             <span style="color:#bbb;margin:0 6px">›</span>
-            @if($mode === 'record')<span id="recTitle">{{ $record->lsn }}</span> <span id="recSub" style="font-size:12px;font-weight:500;color:#888;margin-left:6px">{{ $record->original_owner }}{{ $record->municipality ? ' · ' . $record->municipality : '' }}</span>
-            @else<span>New land record</span>@endif
+            <a href="{{ route('land-records.show', $record) }}" style="color:#1a2744;text-decoration:none" id="recTitle">{{ $record->lsn }}</a>
+            <span style="color:#bbb;margin:0 6px">›</span><span>Plotting map</span>
+            <span id="recSub" style="font-size:12px;font-weight:500;color:#888;margin-left:6px">{{ $record->original_owner }}{{ $record->municipality ? ' · ' . $record->municipality : '' }}</span>
+            <a href="{{ route('land-records.show', $record) }}" style="margin-left:12px;font-size:12px;font-weight:700;color:#1a2744;background:#eef2fb;border-radius:14px;padding:4px 11px;text-decoration:none"><i class="fas fa-file-alt"></i> Record page</a>
+            @else<span>Plotting Map</span> <span style="font-size:12px;font-weight:500;color:#888;margin-left:6px">Draw or grid-plot a new land record</span>@endif
         </div>
         <div style="display:flex;align-items:center;gap:14px">
             <i class="fas fa-bell" style="font-size:17px;color:#999;cursor:pointer"></i>
@@ -548,36 +555,25 @@
                         <input type="text" id="surveyLocation" class="form-input" placeholder="Street or full address (optional)">
                     </div>
 
-                    <div class="form-grid-2">
-                        <div class="form-row">
-                            <label class="form-label">Latitude <span class="info-tip" data-tip="Decimal degrees (e.g. 15.9342). Used to auto-pin the survey on the map. You can also click Pick on the map to auto-fill.">?</span></label>
-                            <div style="position:relative">
-                                <input type="number" id="surveyLat" class="form-input" placeholder="e.g. 15.9342" step="any"
-                                       oninput="onCoordInput()" style="padding-right:32px">
-                                <i class="fas fa-crosshairs" title="Or click Pick on the map"
-                                   style="position:absolute;right:9px;top:50%;transform:translateY(-50%);color:#bbb;font-size:12px;pointer-events:none"></i>
-                            </div>
-                        </div>
-                        <div class="form-row">
-                            <label class="form-label">Longitude <span class="info-tip" data-tip="Decimal degrees (e.g. 120.5567). Used to auto-pin the survey on the map.">?</span></label>
-                            <div style="position:relative">
-                                <input type="number" id="surveyLng" class="form-input" placeholder="e.g. 120.5567" step="any"
-                                       oninput="onCoordInput()" style="padding-right:32px">
-                                <i class="fas fa-crosshairs"
-                                   style="position:absolute;right:9px;top:50%;transform:translateY(-50%);color:#bbb;font-size:12px;pointer-events:none"></i>
-                            </div>
-                        </div>
-                    </div>
-                    <div id="coordPinHint" style="display:none;font-size:11px;color:#2e7d32;background:#e8f5e9;border-radius:5px;padding:5px 8px;margin-top:4px">
-                        <i class="fas fa-map-pin"></i> Map will pan to this location when you save.
-                    </div>
-
                     <div class="form-row" style="margin-top:4px">
                         <label class="form-label">Notes (optional)</label>
                         <input type="text" id="surveyNotes" class="form-input" placeholder="Additional notes">
                     </div>
                 </div>
 
+                <!-- Location: the one place to enter coordinates (both Draw Lots and Auto Grid) -->
+                <div class="ldc-section">
+                    <div class="ldc-section-title"><i class="fas fa-map-pin"></i> Location on the map <span class="info-tip" data-tip="Type the latitude and longitude, or click Pick and then click the map. The map moves there. In Auto Grid the lots are built around this point; in Draw Lots you draw the lots around it.">?</span></div>
+                    <div class="form-row">
+                        <div class="coord-row">
+                            <input type="number" id="centerLat" class="form-input" placeholder="Latitude e.g. 15.9754"  step="any">
+                            <input type="number" id="centerLng" class="form-input" placeholder="Longitude e.g. 120.5701" step="any">
+                            <button class="pick-btn" id="pickBtn" onclick="togglePick()"><i class="fas fa-crosshairs"></i> Pick</button>
+                        </div>
+                        <div id="coordWarn" style="display:none;font-size:11px;color:#c62828;background:#ffebee;border-radius:5px;padding:5px 8px;margin-top:5px"></div>
+                        <div style="font-size:10.5px;color:#999;margin-top:4px">Pangasinan is around latitude 15.6 – 16.4 and longitude 119.7 – 120.9.</div>
+                    </div>
+                </div>
                 <!-- Boundary Details -->
                 <div class="ldc-section">
                     <div class="ldc-section-title"><i class="fas fa-draw-polygon"></i> Boundary Details <span class="info-tip" data-tip="Boundary info describes the physical edges of the land. Line is the direction (e.g. N-S). Bearing is the compass direction. Distance is the length in meters. These are optional but help with legal documentation.">?</span></div>
@@ -681,18 +677,6 @@
 
                 <!-- ══ GRID MODE ══ -->
                 <div id="gridModePanel" style="display:none">
-                    <div class="ldc-section">
-                        <div class="ldc-section-title"><i class="fas fa-map-pin"></i> Center Location <span class="info-tip" data-tip="Click the Pick button, then click on the map to set the center point. Grid lots will be generated around this center location.">?</span></div>
-                        <div class="form-row">
-                            <label class="form-label">Click map to set center</label>
-                            <div class="coord-row">
-                                <input type="number" id="centerLat" class="form-input" placeholder="Latitude"  step="any" readonly>
-                                <input type="number" id="centerLng" class="form-input" placeholder="Longitude" step="any" readonly>
-                                <button class="pick-btn" id="pickBtn" onclick="togglePick()"><i class="fas fa-crosshairs"></i> Pick</button>
-                            </div>
-                        </div>
-                    </div>
-
                     <div class="ldc-section">
                         <div class="ldc-section-title"><i class="fas fa-ruler-combined"></i> Area &amp; Division <span class="info-tip" data-tip="Enter the total land area in square meters and how many lots to divide it into. The system auto-calculates the area per lot and generates equal-sized grid rectangles on the map.">?</span></div>
                         <div class="form-grid-2">
@@ -1227,7 +1211,17 @@ let allSurveys   = [];
 const LR_MODE   = @json($mode);
 const RECORD_ID = @json($record?->id);
 const RECORD_LOT = parseInt(new URLSearchParams(location.search).get('lot')) || null;
-function recordUrl(id, lotId) { return '/land-records/' + id + (lotId ? '?lot=' + lotId : ''); }
+function recordUrl(id, lotId) { return '/land-records/' + id + '/map' + (lotId ? '?lot=' + lotId : ''); }
+// After a record is saved the map stays here, zoomed to it, with links to its pages
+function showSavedRecord(saved, count) {
+    if (!saved) return;
+    const layers = surveyLayers[saved.id];
+    try { if (layers && layers.boundary) map.fitBounds(layers.boundary.getBounds(), { padding: [50, 50], maxZoom: 18 }); } catch (e) {}
+    const box = document.getElementById('ldcAlert');
+    if (box) box.innerHTML = '<div class="alert alert-success" style="display:block"><i class="fas fa-check-circle"></i> <strong>' + escHtml(saved.lsn) + '</strong> saved with ' + count + ' lot' + (count === 1 ? '' : 's') + '. It is shown on the map.'
+        + '<div style="display:flex;gap:6px;margin-top:8px"><a href="/land-records/' + saved.id + '" style="flex:1;text-align:center;padding:6px;background:#1a2744;color:white;border-radius:6px;font-size:12px;font-weight:700;text-decoration:none">Open record page</a>'
+        + '<a href="' + recordUrl(saved.id) + '" style="flex:1;text-align:center;padding:6px;background:white;color:#1a2744;border:1px solid #c5cde3;border-radius:6px;font-size:12px;font-weight:700;text-decoration:none">Edit its plots</a></div></div>';
+}
 
 // ── Mode state ───────────────────────────────────────────────
 let currentMode = 'draw';
@@ -1699,14 +1693,6 @@ function onCustomMuniInput() {
     }
 }
 
-// Show hint when user types lat/lng manually
-function onCoordInput() {
-    const lat = parseFloat(document.getElementById('surveyLat').value);
-    const lng = parseFloat(document.getElementById('surveyLng').value);
-    const hint = document.getElementById('coordPinHint');
-    if (hint) hint.style.display = (!isNaN(lat) && !isNaN(lng)) ? 'block' : 'none';
-}
-
 function buildNotes() {
     return [
         val('surveyNotes'),
@@ -1745,19 +1731,11 @@ async function saveLSNDraw() {
         };
     });
 
-    // Use manually entered lat/lng if provided; otherwise compute centroid from drawn lots
-    const manLat = parseFloat(document.getElementById('surveyLat').value);
-    const manLng = parseFloat(document.getElementById('surveyLng').value);
-    let centerLat, centerLng;
-    if (!isNaN(manLat) && !isNaN(manLng)) {
-        centerLat = manLat;
-        centerLng = manLng;
-    } else {
-        const allLats = drawnPolygons.flatMap(p => p.latlngs.map(ll => ll.lat));
-        const allLngs = drawnPolygons.flatMap(p => p.latlngs.map(ll => ll.lng));
-        centerLat = allLats.reduce((a,b)=>a+b,0) / allLats.length;
-        centerLng = allLngs.reduce((a,b)=>a+b,0) / allLngs.length;
-    }
+    // The record's centre is the middle of the lots actually drawn, so it is always where the lots are
+    const allLats = drawnPolygons.flatMap(p => p.latlngs.map(ll => ll.lat));
+    const allLngs = drawnPolygons.flatMap(p => p.latlngs.map(ll => ll.lng));
+    const centerLat = allLats.reduce((a,b)=>a+b,0) / allLats.length;
+    const centerLng = allLngs.reduce((a,b)=>a+b,0) / allLngs.length;
 
     try {
         const res = await apiFetch('/api/surveys', 'POST', {
@@ -1768,13 +1746,9 @@ async function saveLSNDraw() {
             lots,
         });
         if (res.success) {
-            showAlert('success', `LSN "${lsn}" saved with ${lots.length} lot${lots.length>1?'s':''}.`);
             resetDrawMode();
             await loadSurveys();
-            // Auto-navigate to survey detail so user can attach files immediately
-            const saved = allSurveys.find(s => s.lsn === lsn);
-            if (saved) { location.href = recordUrl(saved.id); return; }
-            document.getElementById('drawSaveAttachHint').style.display = 'none';
+            showSavedRecord(allSurveys.find(s => s.lsn === lsn), lots.length);
         } else {
             showAlert('error', res.message || 'Failed to save.');
         }
@@ -1789,7 +1763,7 @@ function resetDrawMode() {
     drawnPolygons = [];
     renderDrawnLotsList();
     ['lsnInput','originalOwner','surveyNotes','surveyMunicipality','surveyDate',
-     'surveyBarangay','surveyLocation','surveyProvince','surveyLat','surveyLng',
+     'surveyBarangay','surveyLocation','surveyProvince','centerLat','centerLng',
      'surveyMunicipalityCustom','surveyBarangayCustom',
      'boundaryLine','boundaryBearing','boundaryDistance','boundaryLotNo','boundaryClaimant'
     ].forEach(id => { const el = document.getElementById(id); if (el) el.value=''; });
@@ -1800,16 +1774,23 @@ function resetDrawMode() {
     if (cb) cb.style.display = 'none';
     // Re-populate municipality list (province stays Pangasinan)
     onProvinceChange('Pangasinan');
-    const hint = document.getElementById('coordPinHint');
-    if (hint) hint.style.display = 'none';
     document.getElementById('step2').classList.remove('active-step','done-step');
     document.getElementById('step3').classList.remove('active-step','done-step');
     document.getElementById('drawBtnText').textContent = 'Start Drawing Lot';
+    if (pickedMarker) { map.removeLayer(pickedMarker); pickedMarker = null; }
+    const cw = document.getElementById('coordWarn'); if (cw) cw.style.display = 'none';
 }
 
 // ══════════════════════════════════════════════════════════════
 // GRID MODE
 // ══════════════════════════════════════════════════════════════
+// Why a typed coordinate pair cannot be used, or '' when it is fine
+function coordProblem(lat, lng) {
+    if (lat >= 115 && lat <= 128 && lng >= 4 && lng <= 22) return 'Latitude and longitude look swapped. Latitude comes first (about 15.9), then longitude (about 120.5).';
+    if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return 'Latitude must be between -90 and 90 and longitude between -180 and 180.';
+    if (lat < 4 || lat > 22 || lng < 115 || lng > 128) return 'These coordinates are outside the Philippines. Check the numbers (Pangasinan is about 15.9, 120.5).';
+    return '';
+}
 let pickingMode  = false;
 let pickedMarker = null;
 
@@ -1819,7 +1800,7 @@ function togglePick() {
     if (pickingMode) {
         btn.classList.add('active'); btn.innerHTML = '<i class="fas fa-times"></i> Cancel';
         map.getContainer().style.cursor = 'crosshair';
-        document.getElementById('mapHint').innerHTML = '<i class="fas fa-crosshairs"></i> Click the map to set the survey center.';
+        document.getElementById('mapHint').innerHTML = '<i class="fas fa-crosshairs"></i> Click the map to set the location.';
         document.getElementById('mapHint').classList.remove('hide');
     } else {
         btn.classList.remove('active'); btn.innerHTML = '<i class="fas fa-crosshairs"></i> Pick';
@@ -1832,14 +1813,15 @@ map.on('click', function(e) {
     if (divideActive) return;
     if (reshapeLotId !== null) return; // don't pick while reshaping
     if (editShapeIdx !== null) return; // don't pick while editing draw shape
-    if (!pickingMode || currentMode !== 'grid' || drawingActive) return;
+    if (!pickingMode || drawingActive) return;
     const {lat, lng} = e.latlng;
     document.getElementById('centerLat').value = lat.toFixed(7);
     document.getElementById('centerLng').value = lng.toFixed(7);
     if (pickedMarker) map.removeLayer(pickedMarker);
     pickedMarker = L.marker([lat, lng], {
-        icon: L.divIcon({ className: '', html: '<div style="background:#1a2744;color:white;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:700;white-space:nowrap">Center</div>', iconAnchor: [28,10] })
+        icon: L.divIcon({ className: '', html: '<div style="background:#1a2744;color:white;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:700;white-space:nowrap">Location</div>', iconAnchor: [30,10] })
     }).addTo(map);
+    const cw = document.getElementById('coordWarn'); if (cw) cw.style.display = 'none';
     togglePick();
 });
 
@@ -1895,13 +1877,10 @@ async function saveLSNGrid() {
     const municipality = getMuniValue();
     const dateRegistered = document.getElementById('surveyDate').value;
     const notes = buildNotes();
-    // Prefer manual lat/lng from Survey Info; fall back to the picked map center
-    const manLat = parseFloat(document.getElementById('surveyLat').value);
-    const manLng = parseFloat(document.getElementById('surveyLng').value);
-    const pickLat = parseFloat(document.getElementById('centerLat').value);
-    const pickLng = parseFloat(document.getElementById('centerLng').value);
-    const lat   = !isNaN(manLat) ? manLat : pickLat;
-    const lng   = !isNaN(manLng) ? manLng : pickLng;
+    // The grid is built around the Location entered or picked; without one, around the middle of the map
+    const lat   = parseFloat(document.getElementById('centerLat').value);
+    const lng   = parseFloat(document.getElementById('centerLng').value);
+    if (!isNaN(lat) && !isNaN(lng) && coordProblem(lat, lng)) { showAlert('error', coordProblem(lat, lng)); return; }
     const area  = parseFloat(document.getElementById('totalArea').value);
     const count = parseInt(document.getElementById('lotCount').value);
 
@@ -1912,8 +1891,8 @@ async function saveLSNGrid() {
         showAlert('error', 'Please enter total area and number of lots.'); return;
     }
     // If no center picked and no manual lat/lng, use current map center as fallback
-    const finalLat = !isNaN(lat) ? lat : map.getCenter().lat;
-    const finalLng = !isNaN(lng) ? lng : map.getCenter().lng;
+    const finalLat = !isNaN(lat) && !isNaN(lng) ? lat : map.getCenter().lat;
+    const finalLng = !isNaN(lat) && !isNaN(lng) ? lng : map.getCenter().lng;
     const lots = [];
     for (let i = 1; i <= count; i++) {
         lots.push({
@@ -1929,19 +1908,16 @@ async function saveLSNGrid() {
             lot_count: count, mode: 'grid', lots,
         });
         if (res.success) {
-            showAlert('success', `LSN "${lsn}" saved with ${count} lots.`);
             resetGridMode();
             await loadSurveys(); // loadSurveys already calls renderSurveyOnMap for all surveys
-            // Auto-navigate to survey detail so user can attach files immediately
-            const saved = allSurveys.find(s => s.lsn === lsn);
-            if (saved) { location.href = recordUrl(saved.id); return; }
+            showSavedRecord(allSurveys.find(s => s.lsn === lsn), count);
         } else { showAlert('error', res.message || 'Failed.'); }
     } catch(e) { showAlert('error', e.message); }
 }
 
 function resetGridMode() {
     ['lsnInput','originalOwner','surveyNotes','surveyMunicipality','surveyDate',
-     'surveyBarangay','surveyLocation','surveyProvince','surveyLat','surveyLng',
+     'surveyBarangay','surveyLocation','surveyProvince','centerLat','centerLng',
      'surveyMunicipalityCustom','surveyBarangayCustom',
      'boundaryLine','boundaryBearing','boundaryDistance','boundaryLotNo','boundaryClaimant',
      'centerLat','centerLng','totalArea','lotCount'
@@ -1951,8 +1927,6 @@ function resetGridMode() {
     if (cm2) cm2.style.display = 'none';
     if (cb2) cb2.style.display = 'none';
     onProvinceChange('Pangasinan');
-    const hint = document.getElementById('coordPinHint');
-    if (hint) hint.style.display = 'none';
     document.getElementById('lotOwnerRows').innerHTML = '<div style="font-size:11.5px;color:#aaa;text-align:center;padding:14px">Enter number of lots above</div>';
     document.getElementById('areaPerLotDisplay').style.display = 'none';
     const chip = document.getElementById('computedChip');
@@ -3253,149 +3227,278 @@ function getInitialFourVertices(slicePts, originalPts) {
     });
 }
 
+// ── Divide by cut lines ───────────────────────────────────────
+// The plot is split into N strips by N-1 straight cut lines across it, so the parts never
+// overlap and always add up to the whole plot. Drag a cut handle on the map, or type a plot's
+// area, to change the sizes. Plot 1 keeps this lot (and its files); Plots 2..N become new sub-lots.
+var divideAxis       = 'lng';   // 'lng' = cut lines run north–south (plots side by side), 'lat' = east–west (stacked)
+var divideCuts       = [];      // N-1 cut positions along the axis, increasing
+var divideParts      = [];      // LatLng[] for each plot, in plot order
+var divideCutLines   = [];
+var divideCutHandles = [];
+var divideWholeArea  = 0;
+
+function dvAxis(p) { return divideAxis === 'lng' ? p.lng : p.lat; }
+function dvSlice(pts, cut) {
+    var low = [], high = [], n = pts.length;
+    for (var i = 0; i < n; i++) {
+        var a = pts[i], b = pts[(i + 1) % n], av = dvAxis(a), bv = dvAxis(b);
+        var aLow = av <= cut, bLow = bv <= cut;
+        (aLow ? low : high).push(L.latLng(a.lat, a.lng));
+        if (aLow !== bLow) {
+            var t = (cut - av) / (bv - av);
+            var ip = L.latLng(a.lat + t * (b.lat - a.lat), a.lng + t * (b.lng - a.lng));
+            low.push(ip); high.push(L.latLng(ip.lat, ip.lng));
+        }
+    }
+    return [low.length >= 3 ? low : [], high.length >= 3 ? high : []];
+}
+function dvRange(pts) { var v = pts.map(dvAxis); return [Math.min.apply(null, v), Math.max.apply(null, v)]; }
+// Cut position that leaves `area` sqm on the low side of the whole plot
+function dvCutForArea(area) {
+    var r = dvRange(divideOriginalLatlngs), lo = r[0], hi = r[1];
+    for (var i = 0; i < 50; i++) {
+        var mid = (lo + hi) / 2, s = dvSlice(divideOriginalLatlngs, mid)[0];
+        if ((s.length ? polygonAreaSqm(s) : 0) < area) lo = mid; else hi = mid;
+    }
+    return (lo + hi) / 2;
+}
+function dvBuildParts() {
+    var parts = [], rest = divideOriginalLatlngs.slice();
+    divideCuts.forEach(function (cut) { var s = dvSlice(rest, cut); parts.push(s[0]); rest = s[1]; });
+    parts.push(rest);
+    divideParts = parts;
+}
+function dvSetEqual() {
+    var n = divideTotalParts;
+    divideCuts = [];
+    for (var k = 1; k < n; k++) divideCuts.push(dvCutForArea(divideWholeArea * k / n));
+}
+// Where a cut line crosses the plot: [start, end] of the line, used to draw it and place its handle
+function dvCutSegment(cut) {
+    var xs = [], pts = divideOriginalLatlngs, n = pts.length;
+    for (var i = 0; i < n; i++) {
+        var a = pts[i], b = pts[(i + 1) % n], av = dvAxis(a), bv = dvAxis(b);
+        if ((av <= cut) !== (bv <= cut)) {
+            var t = (cut - av) / (bv - av);
+            xs.push(L.latLng(a.lat + t * (b.lat - a.lat), a.lng + t * (b.lng - a.lng)));
+        }
+    }
+    if (xs.length < 2) return null;
+    var other = function (p) { return divideAxis === 'lng' ? p.lat : p.lng; };
+    xs.sort(function (p, q) { return other(p) - other(q); });
+    return [xs[0], xs[xs.length - 1]];
+}
+
+function dvDraw() {
+    dvBuildParts();
+    dividePartLayers.forEach(function (l) { if (l) map.removeLayer(l); });
+    dividePartLayers = divideParts.map(function (pts, i) {
+        var col = DIVIDE_COLORS[i % DIVIDE_COLORS.length];
+        if (pts.length < 3) return null;
+        var layer = L.polygon(pts, { color: col, weight: 2, fillColor: col, fillOpacity: 0.28, interactive: false }).addTo(map);
+        layer.bindTooltip('Plot ' + (i + 1), { permanent: true, direction: 'center', className: 'divide-part-label' });
+        return layer;
+    });
+    divideCutLines.forEach(function (l) { divideMarkerLG.removeLayer(l); });
+    divideCutLines = divideCuts.map(function (cut) {
+        var seg = dvCutSegment(cut);
+        return seg ? L.polyline(seg, { color: '#ffffff', weight: 3, dashArray: '6,5' }).addTo(divideMarkerLG) : null;
+    }).filter(Boolean);
+    divideCutHandles.forEach(function (h, k) {
+        var seg = dvCutSegment(divideCuts[k]);
+        if (seg && !h._dragging) h.setLatLng(L.latLng((seg[0].lat + seg[1].lat) / 2, (seg[0].lng + seg[1].lng) / 2));
+    });
+    dvUpdatePanel();
+}
+
+function dvMakeHandles() {
+    divideCutHandles.forEach(function (h) { divideMarkerLG.removeLayer(h); });
+    divideCutHandles = divideCuts.map(function (cut, k) {
+        var seg = dvCutSegment(cut) || [divideOriginalLatlngs[0], divideOriginalLatlngs[0]];
+        var icon = L.divIcon({ className: '', iconSize: [26, 26], iconAnchor: [13, 13],
+            html: '<div title="Drag to move this cut" style="width:26px;height:26px;border-radius:50%;background:#1a2744;border:3px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.4);color:#fff;font-size:12px;display:flex;align-items:center;justify-content:center;cursor:grab">'
+                + (divideAxis === 'lng' ? '&#8596;' : '&#8597;') + '</div>' });
+        var h = L.marker(L.latLng((seg[0].lat + seg[1].lat) / 2, (seg[0].lng + seg[1].lng) / 2), { icon: icon, draggable: true, zIndexOffset: 1000 }).addTo(divideMarkerLG);
+        h.on('dragstart', function () { h._dragging = true; });
+        h.on('drag', function () {
+            var r = dvRange(divideOriginalLatlngs), eps = (r[1] - r[0]) * 0.01;
+            var lo = k > 0 ? divideCuts[k - 1] + eps : r[0] + eps;
+            var hi = k < divideCuts.length - 1 ? divideCuts[k + 1] - eps : r[1] - eps;
+            divideCuts[k] = Math.min(hi, Math.max(lo, dvAxis(h.getLatLng())));
+            dvDraw();
+        });
+        h.on('dragend', function () { h._dragging = false; dvDraw(); });
+        return h;
+    });
+}
+
+function dvPanelHtml(lotId) {
+    var lot = ((currentLotSurvey ? currentLotSurvey.lots || [] : []).find(function (l) { return l.id === lotId; }) || {});
+    var rows = '';
+    for (var i = 0; i < divideTotalParts; i++) {
+        var col = DIVIDE_COLORS[i % DIVIDE_COLORS.length];
+        rows += '<div style="display:grid;grid-template-columns:48px 1fr 78px;gap:6px;align-items:center;padding:6px 8px;border:1.5px solid ' + col + ';border-radius:8px;background:#fff;margin-bottom:5px">'
+            + '<span style="font-size:12px;font-weight:800;color:' + col + '">Plot ' + (i + 1) + '</span>'
+            + '<input type="text" id="divide-owner-' + i + '" class="form-input" placeholder="Owner name" style="font-size:11.5px;padding:5px 7px"' + (i === 0 ? ' value="' + escHtml(lot.owner_name || '') + '"' : '') + '>'
+            + (i === 0
+                ? '<span id="divide-area-' + i + '" title="Plot 1 takes whatever is left" style="font-size:11.5px;color:#555;text-align:right">—</span>'
+                : '<input type="number" id="divide-area-' + i + '" min="1" step="any" class="form-input" title="Area in sqm" style="font-size:11.5px;padding:5px 7px;text-align:right" onchange="dvAreaTyped(' + i + ')">')
+            + '</div>';
+    }
+    var seg = function (axis, label, icon) {
+        var on = divideAxis === axis;
+        return '<button type="button" onclick="dvSetAxis(\'' + axis + '\')" style="flex:1;padding:6px;border:1.5px solid #1a2744;border-radius:6px;font-size:11.5px;font-weight:700;cursor:pointer;background:' + (on ? '#1a2744' : '#fff') + ';color:' + (on ? '#fff' : '#1a2744') + '"><i class="fas ' + icon + '"></i> ' + label + '</button>';
+    };
+    return '<div class="divide-panel">'
+        + '<div class="divide-panel-title"><i class="fas fa-cut" style="margin-right:6px"></i>Dividing into ' + divideTotalParts + ' plots</div>'
+        + '<div style="font-size:11px;color:#555;background:#f5f5f5;border-radius:7px;padding:7px 10px;margin-bottom:8px;line-height:1.55">'
+        + 'Drag a <b>&#8596; cut handle</b> on the map, or type an area (sqm), to size the plots. Plot 1 takes what is left and keeps this lot\'s files.</div>'
+        + '<div style="display:flex;gap:6px;margin-bottom:8px">' + seg('lng', 'Side by side', 'fa-grip-lines-vertical') + seg('lat', 'Stacked', 'fa-grip-lines') + '</div>'
+        + '<div style="display:grid;grid-template-columns:48px 1fr 78px;gap:6px;font-size:10px;color:#999;font-weight:700;text-transform:uppercase;padding:0 8px 3px"><span></span><span>Owner</span><span style="text-align:right">Area (sqm)</span></div>'
+        + rows
+        + '<div style="display:flex;justify-content:space-between;align-items:center;font-size:11.5px;color:#666;margin:6px 2px 8px"><span id="divide-total">—</span>'
+        + '<button type="button" onclick="dvEqual()" style="font-size:11px;padding:3px 9px;border:1px solid #ddd;background:#f5f5f5;border-radius:5px;cursor:pointer">Equal sizes</button></div>'
+        + '<div id="divide-error" style="display:none;font-size:11.5px;color:#c62828;background:#ffebee;border-radius:6px;padding:6px 8px;margin-bottom:8px"></div>'
+        + '<div style="display:flex;gap:8px">'
+        + '<button onclick="cancelInlineDivide(' + lotId + ')" style="flex:1;padding:7px;background:#f5f5f5;color:#555;border:none;border-radius:7px;cursor:pointer;font-size:12px">Cancel</button>'
+        + '<button id="divide-save-btn" onclick="saveInlineDivide(' + lotId + ')" style="flex:1;padding:7px;background:#1a3d1a;color:white;border:none;border-radius:7px;cursor:pointer;font-size:12px;font-weight:700"><i class="fas fa-save" style="margin-right:5px"></i>Save Division</button>'
+        + '</div></div>';
+}
+
+function dvUpdatePanel() {
+    var total = 0;
+    divideParts.forEach(function (pts, i) {
+        var a = pts.length >= 3 ? polygonAreaSqm(pts) : 0;
+        total += a;
+        var el = document.getElementById('divide-area-' + i);
+        if (!el) return;
+        if (i === 0) el.textContent = Math.round(a).toLocaleString() + ' (rest)';
+        else if (document.activeElement !== el) el.value = Math.round(a);
+    });
+    var t = document.getElementById('divide-total');
+    if (t) t.textContent = 'Total ' + Math.round(total).toLocaleString() + ' of ' + Math.round(divideWholeArea).toLocaleString() + ' sqm';
+}
+
+function dvError(msg) {
+    var e = document.getElementById('divide-error');
+    if (e) { e.textContent = msg || ''; e.style.display = msg ? 'block' : 'none'; }
+}
+
+// A plot's area was typed: move the cuts so Plots 2..N get the typed sizes and Plot 1 the rest
+function dvAreaTyped(idx) {
+    var areas = [];
+    for (var i = 1; i < divideTotalParts; i++) {
+        var v = parseFloat((document.getElementById('divide-area-' + i) || {}).value);
+        if (isNaN(v) || v <= 0) { dvError('Enter an area above 0 for Plot ' + (i + 1) + '.'); return; }
+        areas.push(v);
+    }
+    var others = areas.reduce(function (s, v) { return s + v; }, 0);
+    var rest = divideWholeArea - others;
+    if (rest < 1) { dvError('Plots 2 – ' + divideTotalParts + ' add up to ' + Math.round(others).toLocaleString() + ' sqm, which leaves nothing for Plot 1 (the land is ' + Math.round(divideWholeArea).toLocaleString() + ' sqm).'); return; }
+    dvError('');
+    var cum = rest;
+    divideCuts = [];
+    for (var k = 0; k < areas.length; k++) { divideCuts.push(dvCutForArea(cum)); cum += areas[k]; }
+    dvDraw();
+}
+
+function dvEqual() { dvError(''); dvSetEqual(); dvMakeHandles(); dvDraw(); }
+function dvSetAxis(axis) {
+    if (axis === divideAxis) return;
+    divideAxis = axis;
+    var sub = document.getElementById('lot-subpanel-' + divideCurrentLotId);
+    var owners = [];
+    for (var i = 0; i < divideTotalParts; i++) owners.push((document.getElementById('divide-owner-' + i) || {}).value || '');
+    if (sub) sub.innerHTML = dvPanelHtml(divideCurrentLotId);
+    owners.forEach(function (o, i) { var el = document.getElementById('divide-owner-' + i); if (el) el.value = o; });
+    dvEqual();
+}
+
 function startDivideWithCount(lotId, count) {
     divideTotalParts      = count;
-    divideActiveSublotIdx = 1;
+    divideActiveSublotIdx = null;
     cleanupDivideLayers();
     setDivideMode(true);
 
-    divideBoundaryLayer = L.polygon(divideOriginalLatlngs,{color:'#ff9800',weight:2.5,fill:false,dashArray:'6,4'}).addTo(map);
-    try { map.fitBounds(L.polygon(divideOriginalLatlngs).getBounds(),{padding:[50,50]}); } catch(e){}
+    divideBoundaryLayer = L.polygon(divideOriginalLatlngs, { color: '#ff9800', weight: 2.5, fill: false, dashArray: '6,4' }).addTo(map);
+    try { map.fitBounds(L.polygon(divideOriginalLatlngs).getBounds(), { padding: [50, 50] }); } catch (e) {}
 
-    // Show existing children as red blocked zones so user knows what's already claimed
+    // Sub-lots already divided off this lot are shown as claimed land
     var survey = currentLotSurvey;
-    var existingChildren = survey ? (survey.lots||[]).filter(function(l){
-        return l.parent_lot_id === divideCurrentLotId && !l.is_divided;
-    }) : [];
-    existingChildren.forEach(function(child) {
+    (survey ? (survey.lots || []) : []).filter(function (l) { return l.parent_lot_id === divideCurrentLotId && !l.is_divided; }).forEach(function (child) {
         var cp = Array.isArray(child.polygons) ? child.polygons : [];
-        try { if (!cp.length) cp = JSON.parse(child.polygons||'[]'); } catch(e) {}
+        try { if (!cp.length) cp = JSON.parse(child.polygons || '[]'); } catch (e) {}
         if (cp.length && cp[0].length >= 3) {
-            var pts = cp[0].map(function(c){ return Array.isArray(c)?L.latLng(c[0],c[1]):L.latLng(c.lat,c.lng); });
-            var blocked = L.polygon(pts, {
-                color:'#e53935', fillColor:'#e53935', fillOpacity:0.25,
-                weight:2, dashArray:'4,3'
-            }).addTo(divideMarkerLG);
-            blocked.bindTooltip('Already claimed: Lot ' + child.lot_number, {sticky:true});
+            var pts = cp[0].map(function (c) { return Array.isArray(c) ? L.latLng(c[0], c[1]) : L.latLng(c.lat, c.lng); });
+            L.polygon(pts, { color: '#e53935', fillColor: '#e53935', fillOpacity: 0.25, weight: 2, dashArray: '4,3', interactive: false }).addTo(divideMarkerLG)
+                .bindTooltip('Already divided off: Lot ' + child.lot_number, { sticky: true });
         }
     });
 
-    var slices = splitIntoN(divideOriginalLatlngs, count);
+    // Cut across the plot's longer side
+    var bb = polyBounds(divideOriginalLatlngs);
+    var midLat = (bb.minLat + bb.maxLat) / 2;
+    var widthM  = (bb.maxLng - bb.minLng) * 111320 * Math.cos(midLat * Math.PI / 180);
+    var heightM = (bb.maxLat - bb.minLat) * 110540;
+    divideAxis = widthM >= heightM ? 'lng' : 'lat';
+    divideWholeArea = polygonAreaSqm(divideOriginalLatlngs);
 
-    dividePartLayers     = [];
-    dividePartMarkers    = [];
-    dividePartVtxMarkers = [];
-    dividePartMidpts     = [];
-
-    for (var i=0; i<count; i++) {
-        var c   = DIVIDE_COLORS[i%DIVIDE_COLORS.length];
-        var pts = (slices[i]||divideOriginalLatlngs).slice();
-        // Store as plain LatLng objects
-        dividePartMarkers[i] = pts.map(function(p){ return L.latLng(p.lat,p.lng); });
-
-        var layer = L.polygon(pts,{
-            color:c, weight:i===1?2.5:1.5, fillColor:c,
-            fillOpacity:i===0?0.1:(i===1?0.35:0.2),
-            dashArray:i===0?'4,3':null, interactive:false
-        }).addTo(map);
-
-        dividePartLayers[i]     = layer;
-        dividePartVtxMarkers[i] = [];
-        dividePartMidpts[i]     = [];
-    }
-
-    // Build handles for Plot 2 (index 1) immediately — always start with exactly 4 vertices
-    var arr=[], color=DIVIDE_COLORS[1%DIVIDE_COLORS.length];
-    var initialPts = getInitialFourVertices(dividePartMarkers[1], divideOriginalLatlngs);
-    initialPts.forEach(function(pt){
-        var m=makeDraggableVertex(pt, color, arr, 1);
-        arr.push(m);
-    });
-    dividePartMarkers[1] = initialPts; // update stored markers to the 4-vertex set
-    dividePartVtxMarkers[1] = arr;
-    dividePartMidpts[1]     = [];
-
-    // Render the panel once
-    renderDividePanel(lotId);
-    // Build midpoints for the initial active part
-    rebuildPartDisplay(1);
+    var sub = document.getElementById('lot-subpanel-' + lotId);
+    if (sub) sub.innerHTML = dvPanelHtml(lotId);
+    dvSetEqual();
+    dvMakeHandles();
+    dvDraw();
 }
 
 function cleanupDivideLayers() {
-    if (divideBoundaryLayer) { map.removeLayer(divideBoundaryLayer); divideBoundaryLayer=null; }
-    dividePartLayers.forEach(function(l){ if(l)map.removeLayer(l); });
+    if (divideBoundaryLayer) { map.removeLayer(divideBoundaryLayer); divideBoundaryLayer = null; }
+    dividePartLayers.forEach(function (l) { if (l) map.removeLayer(l); });
     divideMarkerLG.clearLayers();
-    dividePartLayers=[]; dividePartMarkers=[]; dividePartVtxMarkers=[]; dividePartMidpts=[];
-    divideEditMarkers=[];
-    // Note: divideActiveSublotIdx is NOT reset here — caller sets it before/after cleanup
+    dividePartLayers = []; dividePartMarkers = []; dividePartVtxMarkers = []; dividePartMidpts = [];
+    divideEditMarkers = []; divideCutLines = []; divideCutHandles = []; divideParts = []; divideCuts = [];
 }
 
 function cancelInlineDivide(lotId) {
     setDivideMode(false);
     cleanupDivideLayers();
     divideActiveSublotIdx = null;
-    divideOriginalLatlngs = []; // safe to clear on full cancel
-    var id=lotId||divideCurrentLotId;
-    var sub=document.getElementById('lot-subpanel-'+id);
-    if (sub) sub.innerHTML='';
-    divideCurrentLotId=null;
+    divideOriginalLatlngs = [];
+    var id = lotId || divideCurrentLotId;
+    var sub = document.getElementById('lot-subpanel-' + id);
+    if (sub) sub.innerHTML = '';
+    divideCurrentLotId = null;
 }
 
 async function saveInlineDivide(lotId) {
-    var owners=[];
-    for (var i=0; i<divideTotalParts; i++) {
-        var inp=document.getElementById('divide-owner-'+i);
-        var val=inp?inp.value.trim():'';
-        if (!val) {
-            showAlert('error','Enter an owner name for Plot '+DIVIDE_LABELS[i]+'.');
-            if (inp) inp.focus();
-            return;
-        }
-        owners.push(val);
+    dvError('');
+    var parts = [];
+    for (var i = 0; i < divideTotalParts; i++) {
+        var inp = document.getElementById('divide-owner-' + i);
+        var owner = inp ? inp.value.trim() : '';
+        if (!owner) { dvError('Enter an owner name for Plot ' + (i + 1) + '.'); if (inp) inp.focus(); return; }
+        var pts = divideParts[i] || [];
+        var area = pts.length >= 3 ? polygonAreaSqm(pts) : 0;
+        if (pts.length < 3 || area < 1) { dvError('Plot ' + (i + 1) + ' has no area. Move the cut lines or type the areas again.'); return; }
+        parts.push({ owner: owner, polygon: pts.map(function (p) { return [p.lat, p.lng]; }), area: Math.round(area * 100) / 100 });
     }
-
-    var parts=[];
-    for (var i=0; i<divideTotalParts; i++) {
-        var pts;
-        if (i===0) {
-            // Part A (remainder) is now computed by the backend — still send it as a hint
-            // but backend will override with its own polygon difference calculation.
-            pts=(dividePartMarkers[0]||divideOriginalLatlngs).slice();
-        } else {
-            pts=(dividePartVtxMarkers[i]||[]).map(function(m){ return m.getLatLng(); });
-            if (pts.length<3) {
-                pts=(dividePartMarkers[i]||[]).map(function(p){ return L.latLng(p.lat,p.lng); });
-            }
-        }
-        if (pts.length<3) {
-            showAlert('error','Plot '+DIVIDE_LABELS[i]+' needs at least 3 corners. Click ✏ Edit and reshape it.');
-            return;
-        }
-        parts.push({
-            owner:  owners[i],
-            polygon:pts.map(function(p){ return [p.lat,p.lng]; }),
-            area:   Math.round(polygonAreaSqm(pts)*100)/100
-        });
-    }
-
-    var btns=document.querySelectorAll('#lot-subpanel-'+lotId+' button');
-    btns.forEach(function(b){ b.disabled=true; });
+    var btn = document.getElementById('divide-save-btn');
+    if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving…'; }
     try {
-        var res=await apiFetch('/api/lots/'+lotId+'/divide','POST',{parts:parts});
+        var res = await apiFetch('/api/lots/' + lotId + '/divide', 'POST', { parts: parts });
         if (res.success) {
             cancelInlineDivide(lotId);
             await loadSurveys();
-            var survey=allSurveys.find(function(s){ return (s.lots||[]).some(function(l){ return l.id===lotId; }); });
+            var survey = allSurveys.find(function (s) { return (s.lots || []).some(function (l) { return l.id === lotId; }); });
             if (survey) { showSurveyDetail(survey); switchTab('surveys'); }
-            showAlert('success','Plot divided into '+parts.length+' plots.');
-        } else {
-            showAlert('error',res.message||'Failed to save.');
-            btns.forEach(function(b){ b.disabled=false; });
+            showAlert('success', 'Plot divided into ' + parts.length + ' plots.');
+            return;
         }
-    } catch(e) {
-        showAlert('error',e.message);
-        btns.forEach(function(b){ b.disabled=false; });
+        dvError(res.message || 'Could not save the division.');
+    } catch (e) {
+        dvError(e.message);
     }
+    if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fas fa-save" style="margin-right:5px"></i>Save Division'; }
 }
 
 function confirmInlineDivide(lotId) { /* no-op */ }
@@ -3713,6 +3816,7 @@ function showAlert(type, msg) {
     setTimeout(() => el.innerHTML='', 5000);
 }
 
+function escHtml(s) { return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 function escJs(s) { return String(s||'').replace(/\\/g,'\\\\').replace(/'/g,"\\'").replace(/"/g,'\\"'); }
 
 async function apiFetch(url, method='GET', body=null) {
@@ -5062,26 +5166,20 @@ window.addEventListener('DOMContentLoaded', function() {
         const latEl = document.getElementById('centerLat');
         const lngEl = document.getElementById('centerLng');
         if (!latEl || !lngEl) return;
-
-        // Remove readonly so users can type
-        latEl.removeAttribute('readonly');
-        lngEl.removeAttribute('readonly');
-        latEl.placeholder = 'e.g. 15.9754';
-        lngEl.placeholder = 'e.g. 120.5701';
+        const warn = document.getElementById('coordWarn');
 
         const flyFromInputs = () => {
             const lat = parseFloat(latEl.value);
             const lng = parseFloat(lngEl.value);
-            if (isNaN(lat) || isNaN(lng)) return;
-            if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return;
+            if (isNaN(lat) || isNaN(lng)) { if (warn) warn.style.display = 'none'; return; }
+            const problem = coordProblem(lat, lng);
+            if (warn) { warn.textContent = problem || ''; warn.style.display = problem ? 'block' : 'none'; }
+            if (problem) return;
 
-            // Fly map to entered coordinates
-            map.flyTo([lat, lng], 16, { duration: 0.8 });
-
-            // Drop / move pin
+            map.flyTo([lat, lng], Math.max(map.getZoom(), 16), { duration: 0.8 });
             if (pickedMarker) map.removeLayer(pickedMarker);
             pickedMarker = L.marker([lat, lng], {
-                icon: L.divIcon({ className: '', html: '<div style="background:#1a2744;color:white;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:700;white-space:nowrap">Center</div>', iconAnchor: [28,10] })
+                icon: L.divIcon({ className: '', html: '<div style="background:#1a2744;color:white;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:700;white-space:nowrap">Location</div>', iconAnchor: [30,10] })
             }).addTo(map);
         };
 

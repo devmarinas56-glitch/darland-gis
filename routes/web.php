@@ -207,6 +207,9 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/land-records', [LandSurveyController::class, 'index'])->name('land-records.index');
     Route::get('/land-records/new', [LandSurveyController::class, 'create'])->name('land-records.create');
     Route::get('/land-records/{survey}', [LandSurveyController::class, 'record'])->whereNumber('survey')->name('land-records.show');
+    // The record's plotting map (lots, reshape, divide) on its own page
+    Route::get('/land-records/{survey}/map', [LandSurveyController::class, 'recordMap'])->whereNumber('survey')->name('land-records.map');
+    Route::get('/plotting-map', fn() => redirect()->route('land-records.create'))->name('plotting-map');
     // One plot's own page: its details, map and files
     Route::get('/land-records/{survey}/plots/{lot}', [LandSurveyController::class, 'plot'])->whereNumber(['survey', 'lot'])->name('land-records.plot');
     Route::get('/add-record', fn() => redirect('/land-records/new'))->name('add-record');

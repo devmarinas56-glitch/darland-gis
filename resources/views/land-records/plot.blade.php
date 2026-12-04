@@ -3,9 +3,10 @@
     $landType = $lot->land_type ? ucwords(str_replace('_', ' ', $lot->land_type)) : '—';
     $date     = fn($d) => $d ? \Carbon\Carbon::parse($d)->timezone('Asia/Manila')->format('M j, Y') : '—';
     $dateTime = fn($d) => $d ? \Carbon\Carbon::parse($d)->timezone('Asia/Manila')->format('M j, Y g:i A') : '—';
-    $active   = $lots->filter(fn($l) => !$l->is_divided && !$lots->contains('parent_lot_id', $l->id));
+    // A divided lot keeps the remaining piece of its land (Plot 1), so every lot counts
+    $active   = $lots;
     $others   = $active->where('id', '!=', $lot->id)->values();
-    $editUrl  = route('land-records.show', $survey) . '?lot=' . $lot->id;
+    $editUrl  = route('land-records.map', $survey) . '?lot=' . $lot->id;
     $mapLots  = $lots->map(fn($l) => ['id' => $l->id, 'n' => $l->lot_number, 'owner' => $l->owner_name, 'polygons' => json_decode($l->polygons ?: '[]', true) ?: [],
                                       'divided' => (bool) ($l->is_divided || $lots->contains('parent_lot_id', $l->id))])->values();
     $icon = function ($mime) {
@@ -87,6 +88,7 @@ body { font-family: 'Segoe UI', Tahoma, sans-serif; background: #eef0f4; display
         <a href="/dashboard"    class="nav-item"><i class="fas fa-home"></i><span>Dashboard</span></a>
         <a href="/map-viewer"   class="nav-item"><i class="fas fa-map"></i><span>Map Viewer</span></a>
         <a href="/land-records" class="nav-item active"><i class="fas fa-layer-group"></i><span>Land Records</span></a>
+        @if(!in_array(auth()->user()->role, ['monitoring', 'fms']))<a href="{{ route('land-records.create') }}" class="nav-item"><i class="fas fa-draw-polygon"></i><span>Plotting Map</span></a>@endif
     </nav>
     <div class="logout-section"><a href="/logout" class="logout-btn"><i class="fas fa-sign-out-alt"></i><span>Log Out</span></a></div>
 </aside>
@@ -119,7 +121,7 @@ body { font-family: 'Segoe UI', Tahoma, sans-serif; background: #eef0f4; display
             </div>
             <div class="actions">
                 <a class="btn btn-ghost" href="/map-viewer?lot={{ $lot->id }}"><i class="fas fa-map"></i> Show on Map Viewer</a>
-                @if($canEdit)<a class="btn btn-navy" href="{{ $editUrl }}"><i class="fas fa-pen"></i> Edit in Land Records</a>@endif
+                @if($canEdit)<a class="btn btn-navy" href="{{ $editUrl }}"><i class="fas fa-pen"></i> Edit on Plotting Map</a>@endif
             </div>
         </div>
 
@@ -238,7 +240,6 @@ body { font-family: 'Segoe UI', Tahoma, sans-serif; background: #eef0f4; display
     L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { attribution: 'Tiles &copy; Esri', maxZoom: 20 }).addTo(map);
     let mine = null; const all = [];
     LOTS.forEach(l => {
-        if (l.divided && l.id !== CURRENT) return;   // a divided plot is shown through its new lots
         (l.polygons || []).forEach(poly => {
             if (!poly || poly.length < 3) return;
             const pts = poly.map(p => Array.isArray(p) ? [p[0], p[1]] : [p.lat, p.lng]);

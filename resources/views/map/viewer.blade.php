@@ -469,6 +469,7 @@
             <a href="/dashboard" class="nav-item"><i class="fas fa-home"></i><span>Dashboard</span></a>
             <a href="/map-viewer" class="nav-item active"><i class="fas fa-map"></i><span>Map Viewer</span></a>
             <a href="/land-records" class="nav-item"><i class="fas fa-file-alt"></i><span>Land Records</span></a>
+            @if(!in_array(auth()->user()->role, ['monitoring', 'fms']))<a href="{{ route('land-records.create') }}" class="nav-item"><i class="fas fa-draw-polygon"></i><span>Plotting Map</span></a>@endif
         </nav>
         <div class="logout-section">
             <a href="/logout" class="logout-btn">
@@ -509,7 +510,7 @@
                 <span><i class="fas fa-map" style="color:#1a2744;font-size:15px"></i> Mapa Viewer</span>
                 <div class="layer-chips">
                     @if(!in_array(auth()->user()->role, ['monitoring', 'fms']))
-                    <a class="lm-add-btn plot" id="plotAddBtn" href="/land-records/new" onclick="return goAddPlot()" title="Draw a new plot in Land Records"><i class="fas fa-draw-polygon"></i> Add plot</a>
+                    <a class="lm-add-btn plot" id="plotAddBtn" href="/land-records/new" onclick="return goAddPlot()" title="Draw a new plot on the Plotting Map"><i class="fas fa-draw-polygon"></i> Add plot</a>
                     <button type="button" class="lm-add-btn pin" id="lmAddBtn" onclick="toggleAddLandmark()" title="Place a landmark pin on the map"><i class="fas fa-map-pin"></i> Add landmark</button>
                     @endif
                     <div class="layer-chip active" id="chip-satellite" onclick="switchLayer('satellite')">Satellite</div>
@@ -907,7 +908,7 @@
             document.getElementById('ppActions').innerHTML = `
                 <a class="pp-btn pp-primary" href="/land-records/${survey.id}/plots/${lot.id}"><i class="fas fa-file-lines"></i> View plot page</a>
                 <button class="pp-btn pp-ghost" onclick="zoomToPlot()"><i class="fas fa-crosshairs"></i> Zoom to plot</button>
-                ${CAN_EDIT ? `<a class="pp-btn pp-ghost" href="/land-records/${survey.id}?lot=${lot.id}"><i class="fas fa-pen"></i> Edit in Land Records</a>` : ''}`;
+                ${CAN_EDIT ? `<a class="pp-btn pp-ghost" href="/land-records/${survey.id}/map?lot=${lot.id}"><i class="fas fa-pen"></i> Edit on Plotting Map</a>` : ''}`;
 
             document.getElementById('plotPanel').classList.add('open');
         }
@@ -1122,7 +1123,7 @@
             });
         }
 
-        // "Add plot" opens Land Records, where the plot is drawn, starting at the area being viewed
+        // "Add plot" opens the Plotting Map, where the plot is drawn, starting at the area being viewed
         function goAddPlot() {
             const c = map.getCenter();
             location.href = `/land-records/new?lat=${c.lat.toFixed(6)}&lng=${c.lng.toFixed(6)}&z=${map.getZoom()}`;

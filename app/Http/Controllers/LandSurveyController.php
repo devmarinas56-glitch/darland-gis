@@ -22,8 +22,8 @@ class LandSurveyController extends Controller
             $hay = mb_strtolower($s->lsn . ' ' . $s->original_owner . ' ' . $s->municipality . ' ' . $s->lots->pluck('owner_name')->implode(' '));
             return str_contains($hay, mb_strtolower($q));
         })->values();
-        // Totals count only lots that have not been divided (same rule as the map)
-        $active = fn($s) => $s->lots->filter(fn($l) => !$l->is_divided && !$s->lots->contains('parent_lot_id', $l->id));
+        // A divided lot keeps the remaining piece of its land (Plot 1 of the division), so every lot counts
+        $active = fn($s) => $s->lots;
         $stats = [
             'records' => $all->count(),
             'lots'    => $all->sum(fn($s) => $active($s)->count()),
@@ -40,8 +40,24 @@ class LandSurveyController extends Controller
         return view('land-records.index', ['surveys' => collect(), 'mode' => 'workspace', 'record' => null]);
     }
 
-    /** One land record's own page: its details, editing and its map. */
+    /** One land record's own page: its details, plots and files (the map is on its own page). */
     public function record(LandSurvey $survey)
+    {
+        $lots = \App\Models\SurveyLot::where('land_survey_id', $survey->id)->withCount('attachments')->orderBy('lot_number')->get();
+        $files = \App\Models\SurveyAttachment::select(\App\Models\SurveyAttachment::META)
+            ->where('land_survey_id', $survey->id)->whereNull('survey_lot_id')->with('uploader:id,name')->orderByDesc('created_at')->get();
+        $postedBy = $survey->created_by ? \App\Models\User::whereKey($survey->created_by)->value('name') : null;
+        return view('land-records.show', [
+            'survey'   => $survey,
+            'lots'     => $lots,
+            'files'    => $files,
+            'postedBy' => $postedBy,
+            'canEdit'  => !in_array(auth()->user()->role, ['monitoring', 'fms']),
+        ]);
+    }
+
+    /** The record's plotting map: its lots on the map, editing, reshaping and dividing. */
+    public function recordMap(LandSurvey $survey)
     {
         return view('land-records.index', ['surveys' => collect(), 'mode' => 'record', 'record' => $survey]);
     }
@@ -331,55 +347,41 @@ class LandSurveyController extends Controller
                 return !empty($p[0]) ? $p[0] : null;
             })->filter()->values()->toArray();
 
-            // ── 4. Validate new parts: each must be inside parent and not overlap existing children ──
-            $newParts = array_slice($parts, 1); // parts[1..N] are the user-drawn new sub-lots
-            foreach ($newParts as $idx => $part) {
-                $partPoly = $part['polygon'];
-                if (count($partPoly) < 3) {
-                    return response()->json(['success' => false, 'message' => 'Part polygon needs at least 3 points.'], 422);
+            // ── 4. Validate every part ──
+            // Part 1 (parts[0]) stays on this lot as its new shape; parts[1..] become new sub-lots.
+            // Overlap and containment are measured by area (sampling), so parts that only share an
+            // edge, as the cut lines produce, are fine.
+            $parentArea = $this->polygonAreaSqm($parentPoly);
+            $sum = 0.0;
+            foreach ($parts as $k => $part) {
+                $poly = $part['polygon'];
+                $label = 'Plot ' . ($k + 1);
+                if (count($poly) < 3 || $this->polygonAreaSqm($poly) < 0.5) {
+                    return response()->json(['success' => false, 'message' => "{$label} is too small or has fewer than 3 corners."], 422);
                 }
-
-                // Check: does the new part go outside the available parent boundary?
-                // (Quick check: at least one point must be inside parent)
-                $anyInside = false;
-                foreach ($partPoly as $pt) {
-                    if ($this->pointInPolygon($pt[0], $pt[1], $parentPoly)) {
-                        $anyInside = true; break;
-                    }
+                if ($this->shareOutside($poly, $parentPoly) > 0.03) {
+                    return response()->json(['success' => false, 'message' => "{$label} goes outside the plot being divided."], 422);
                 }
-                if (!$anyInside) {
-                    return response()->json(['success' => false, 'message' => 'New sub-lot is outside the parent plot boundary.'], 422);
-                }
-
-                // Check: does the new part overlap any existing child?
                 foreach ($existingChildPolygons as $existingPoly) {
-                    if ($this->polygonsOverlap($partPoly, $existingPoly)) {
-                        return response()->json([
-                            'success' => false,
-                            'message' => 'New sub-lot overlaps an existing child plot. Land already allocated to another plot cannot be claimed.',
-                        ], 422);
+                    if ($this->overlapShare($poly, $existingPoly) > 0.03) {
+                        return response()->json(['success' => false, 'message' => "{$label} overlaps a sub-lot that was already divided off. Land already allocated to another plot cannot be claimed."], 422);
                     }
                 }
-
-                // Check: new parts must not overlap each other
-                for ($j = 0; $j < $idx; $j++) {
-                    $prevPoly = $newParts[$j]['polygon'];
-                    if ($this->polygonsOverlap($partPoly, $prevPoly)) {
-                        return response()->json(['success' => false, 'message' => 'New sub-lots overlap each other.'], 422);
+                for ($m = 0; $m < $k; $m++) {
+                    if ($this->overlapShare($poly, $parts[$m]['polygon']) > 0.03 || $this->overlapShare($parts[$m]['polygon'], $poly) > 0.03) {
+                        return response()->json(['success' => false, 'message' => "Plot " . ($m + 1) . " and {$label} overlap."], 422);
                     }
                 }
+                $sum += $this->polygonAreaSqm($poly);
             }
+            if ($parentArea > 0 && $sum > $parentArea * 1.03) {
+                return response()->json(['success' => false, 'message' => 'The plots add up to more than the land being divided.'], 422);
+            }
+            $newParts = array_slice($parts, 1);
 
-            // ── 5. Compute Part A (remainder) = current parent polygon MINUS all existing children MINUS all new parts ──
-            // We use the backend polygon difference for reliability — don't trust frontend polyDiff.
-            $allClaimedPolygons = array_merge($existingChildPolygons, array_map(fn($p) => $p['polygon'], $newParts));
-            $remainderPoly = $this->computePolygonRemainder($parentPoly, $allClaimedPolygons);
-
-            // If remainder is empty or invalid, the user is claiming all the land
-            $remainderArea = count($remainderPoly) >= 3
-                ? $this->polygonAreaSqm($remainderPoly)
-                : 0.0;
-
+            // ── 5. Part 1 keeps this lot: its shape is the first part as drawn ──
+            $remainderPoly = $parts[0]['polygon'];
+            $remainderArea = $this->polygonAreaSqm($remainderPoly);
             $remainderOwner = $parts[0]['owner'] ?? $freshLot->owner_name;
 
             // ── 6. Determine root lot id ──
@@ -423,8 +425,8 @@ class LandSurveyController extends Controller
                 ]);
             }
 
-            // ── 10. Recalculate survey totals (active non-divided lots only) ──
-            $activeLots = $survey->lots()->where('is_divided', false)->get();
+            // ── 10. Recalculate survey totals (every lot holds its current piece of land) ──
+            $activeLots = $survey->lots()->get();
             $survey->total_area = round($activeLots->sum('area'), 2);
             $survey->lot_count  = $activeLots->count();
             $survey->save();
@@ -613,6 +615,41 @@ class LandSurveyController extends Controller
         return false;
     }
 
+    // ── Area-based geometry checks used by divide (tolerant of shared edges) ──
+    /** Sample points spread over the polygon's bounding box that fall inside the polygon. */
+    private function samplePoints(array $poly, int $grid = 28): array
+    {
+        $lats = array_column($poly, 0); $lngs = array_column($poly, 1);
+        $minLat = min($lats); $maxLat = max($lats); $minLng = min($lngs); $maxLng = max($lngs);
+        $pts = [];
+        for ($a = 0; $a < $grid; $a++) {
+            for ($b = 0; $b < $grid; $b++) {
+                $lat = $minLat + ($a + 0.5) / $grid * ($maxLat - $minLat);
+                $lng = $minLng + ($b + 0.5) / $grid * ($maxLng - $minLng);
+                if ($this->pointInPolygon($lat, $lng, $poly)) $pts[] = [$lat, $lng];
+            }
+        }
+        return $pts;
+    }
+
+    /** Share of polygon A's area that lies inside polygon B (0..1). */
+    private function overlapShare(array $a, array $b): float
+    {
+        $pts = $this->samplePoints($a);
+        if (!$pts) return 0.0;
+        $in = 0;
+        foreach ($pts as [$lat, $lng]) if ($this->pointInPolygon($lat, $lng, $b)) $in++;
+        return $in / count($pts);
+    }
+
+    /** Share of polygon A's area that lies outside polygon B (0..1). */
+    private function shareOutside(array $a, array $b): float
+    {
+        $pts = $this->samplePoints($a);
+        if (!$pts) return 1.0;
+        return 1 - $this->overlapShare($a, $b);
+    }
+
     private function pointInPolygon(float $lat, float $lng, array $polygon): bool
     {
         $n = count($polygon);
@@ -641,15 +678,15 @@ class LandSurveyController extends Controller
 
         $lot->delete();
 
-        // Recalculate using active (non-divided) lots only
-        $remaining = $survey->lots()->where('is_divided', false)->count();
+        // Recalculate from the lots that are left
+        $remaining = $survey->lots()->count();
 
         if ($remaining === 0) {
             $survey->delete();
             return response()->json(['success' => true, 'survey_deleted' => true]);
         }
 
-        $survey->total_area = round($survey->lots()->where('is_divided', false)->sum('area'), 2);
+        $survey->total_area = round($survey->lots()->sum('area'), 2);
         $survey->lot_count  = $remaining;
         $survey->save();
 
@@ -675,8 +712,8 @@ class LandSurveyController extends Controller
                 $lotData['root_lot_id']        = $lot->root_lot_id;
                 return $lotData;
             });
-            // Expose correct totals — only active (non-divided) lots
-            $activeLots = $survey->lots->where('is_divided', false)->filter(fn($l) => !isset($childParentIds[$l->id]));
+            // Totals: every lot, since a divided lot keeps the remaining piece of its land
+            $activeLots = $survey->lots;
             $data['total_area'] = round($activeLots->sum('area'), 2);
             $data['lot_count']  = $activeLots->count();
             return $data;
