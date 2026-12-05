@@ -23,23 +23,23 @@
         <div style="font-size:11.5px;color:#888" id="evCount">{{ $evidence->count() }} files</div>
     </div>
     <div class="filter-row">
-        <div class="filter-search"><i class="fas fa-search"></i><input type="text" id="evSearch" placeholder="Search file name, indicator, reference or staff" oninput="filterEv()"></div>
+        <div class="filter-search"><i class="fas fa-search"></i><input type="text" id="evSearch" placeholder="Search file name, activity, reference or staff" oninput="filterEv()"></div>
         <select class="filter-select" id="evOffice" onchange="filterEv()"><option value="">All offices</option>@foreach(\App\Support\FmMonitor::OFFICES as $o)<option>{{ $o }}</option>@endforeach</select>
         @if($categories->isNotEmpty())
         <select class="filter-select" id="evCat" onchange="filterEv()"><option value="">All categories</option>@foreach($categories as $c)<option>{{ $c }}</option>@endforeach</select>
         @endif
     </div>
     <table class="mon-table">
-        <thead><tr><th>File</th><th>Office</th><th>Report</th><th>Category</th><th>Indicator</th><th>Uploaded By</th><th>Uploaded</th><th>Size</th></tr></thead>
+        <thead><tr><th>File</th><th>Office</th><th>Report</th><th>Category</th><th>Activity</th><th>Uploaded By</th><th>Uploaded</th><th>Size</th></tr></thead>
         <tbody id="evBody">
         @forelse($evidence as $a)
-            <tr data-search="{{ strtolower($a->original_name . ' ' . ($a->indicator_code ?? '') . ' ' . ($a->report_reference ?? '') . ' ' . ($a->user_name ?? '') . ' ' . ($a->description ?? '')) }}"
+            <tr data-search="{{ strtolower($a->original_name . ' ' . ($a->indicator_code ?? '') . ' ' . ($a->activity_name ?? '') . ' ' . ($a->report_reference ?? '') . ' ' . ($a->user_name ?? '') . ' ' . ($a->description ?? '')) }}"
                 data-office="{{ $a->office }}" data-cat="{{ $a->category ?? '' }}">
                 <td style="font-weight:600">{{ \Illuminate\Support\Str::limit($a->original_name, 50) }}@if(!empty($a->description))<div class="fm-note">{{ \Illuminate\Support\Str::limit($a->description, 70) }}</div>@endif</td>
                 <td><span class="fm-office">{{ $a->office }}</span></td>
                 <td style="font-size:12px">EBAR-{{ str_pad($a->submission_id, 4, '0', STR_PAD_LEFT) }}<div class="fm-note">{{ $a->period }}</div></td>
                 <td style="font-size:12px">{{ $a->category ?? '—' }}</td>
-                <td style="font-size:12px">{{ $a->indicator_code ?? '—' }}@if(!empty($a->report_reference))<div class="fm-note">Ref: {{ $a->report_reference }}</div>@endif</td>
+                <td style="font-size:12px;max-width:260px">@if(!empty($a->activity_name)){{ \Illuminate\Support\Str::limit($a->activity_name, 80) }}<div class="fm-note">{{ $a->indicator_code }}</div>@else{{ $a->indicator_code ?? '—' }}@endif @if(!empty($a->report_reference))<div class="fm-note">Ref: {{ $a->report_reference }}</div>@endif</td>
                 <td style="font-size:12px">{{ $a->user_name ?? '—' }}</td>
                 <td style="font-size:12px">{{ $a->at?->format('M j, Y') }}<div class="fm-note">{{ $a->at?->format('g:i A') }}</div></td>
                 <td style="font-size:12px;color:#888">{{ $size($a->file_size) }}</td>

@@ -20,17 +20,17 @@
 
 <div class="card">
     <div class="card-hdr">
-        <div class="card-hdr-title"><i class="fas fa-calendar-check" style="color:#1a3d1a;margin-right:7px"></i>This Month's Submission — due {{ $board['due']->format('F j, Y') }}</div>
-        <div class="card-hdr-sub">Q{{ $board['quarter'] }} {{ $board['year'] }} · offices submit or update their E-BAR by the {{ \App\Support\FmMonitor::DAY }}th of every month ·
-            {{ $board['days_left'] >= 0 ? $board['days_left'] . ' day' . ($board['days_left'] == 1 ? '' : 's') . ' left' : abs($board['days_left']) . ' day' . (abs($board['days_left']) == 1 ? '' : 's') . ' past the deadline' }}</div>
+        <div class="card-hdr-title"><i class="fas fa-calendar-check" style="color:#1a3d1a;margin-right:7px"></i>This Month's Submission — {{ $board['now']->format('F Y') }}</div>
+        <div class="card-hdr-sub">Q{{ $board['quarter'] }} {{ $board['year'] }} · each office has its own monthly deadline: LTSP the 10th, AJDP the 12th, ARBDSP the 25th</div>
     </div>
     <table class="mon-table">
-        <thead><tr><th>Office</th><th>This month</th><th>Q{{ $board['quarter'] }} report</th><th>Submitted</th><th>Submitted by</th><th>Evidence</th></tr></thead>
+        <thead><tr><th>Office</th><th>Deadline</th><th>This month</th><th>Q{{ $board['quarter'] }} report</th><th>Submitted</th><th>Submitted by</th><th>Evidence</th></tr></thead>
         <tbody>
         @foreach($board['offices'] as $o)
             @php [$txt, $fg, $bg] = $o['returned'] ? ['Returned — must resubmit', '#c62828', '#ffebee'] : $stateText[$o['state']]; $s = $o['submission']; @endphp
             <tr>
                 <td><span class="fm-office">{{ $o['office'] }}</span><div class="fm-note">{{ $o['name'] }}</div></td>
+                <td style="font-size:12px"><b>{{ $o['due']->format('M j') }}</b><div class="fm-note">{{ $o['days_left'] >= 0 ? $o['days_left'] . ' day' . ($o['days_left'] == 1 ? '' : 's') . ' left' : abs($o['days_left']) . ' day' . (abs($o['days_left']) == 1 ? '' : 's') . ' ago' }}</div></td>
                 <td><span class="st" style="background:{{ $bg }};color:{{ $fg }}">{{ $o['returned'] ? 'Returned — must resubmit' : $txt }}</span></td>
                 <td>@if($s)<span class="st st-{{ $s->stage }}">{{ $s->stage_label }}</span>@else<span style="color:#bbb">No report yet</span>@endif</td>
                 <td style="font-size:12px">

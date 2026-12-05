@@ -20,7 +20,17 @@ use Illuminate\Support\Facades\Schema;
 class FmMonitor
 {
     public const CONN = 'fm_pgsql';
-    public const DAY  = 25;
+    public const DAY  = 25;   // default
+    /** Each office's E-BAR deadline day of the month (same as File Management). */
+    public const DAYS = ['land_tenure' => 10, 'agrarian_justice' => 12, 'arb_development' => 25];
+
+    public static function dayFor(?string $program): int { return self::DAYS[$program] ?? self::DAY; }
+
+    public static function dayLabel(?string $program): string
+    {
+        $d = self::dayFor($program);
+        return $d . (in_array($d % 100, [11, 12, 13], true) ? 'th' : (['th', 'st', 'nd', 'rd'][$d % 10] ?? 'th'));
+    }
     public const TZ   = 'Asia/Manila';
 
     public const OFFICES = ['land_tenure' => 'LTSP', 'agrarian_justice' => 'AJDP', 'arb_development' => 'ARBDSP'];
@@ -92,8 +102,9 @@ class FmMonitor
     {
         $at = self::submittedAt($s);
         if (!$at) return null;
-        $quarterEnd = Carbon::create((int) $s->year, (int) $s->quarter * 3, self::DAY)->endOfDay();
-        $monthDue   = $at->copy()->setDay(self::DAY)->endOfDay();
+        $day        = self::dayFor($s->program ?? null);
+        $quarterEnd = Carbon::create((int) $s->year, (int) $s->quarter * 3, $day)->endOfDay();
+        $monthDue   = $at->copy()->setDay($day)->endOfDay();
         return $monthDue->lessThan($quarterEnd) ? $monthDue : $quarterEnd;
     }
 
@@ -175,26 +186,26 @@ class FmMonitor
     {
         $now = ($now ?? now())->copy()->timezone(self::TZ);
         $quarter = (int) ceil($now->month / 3);
-        $due = $now->copy()->setDay(self::DAY)->endOfDay();
-        $daysLeft = (int) $now->copy()->startOfDay()->diffInDays($due->copy()->startOfDay(), false);
 
         $offices = [];
         foreach (self::OFFICES as $program => $short) {
             $sub = $subs->where('program', $program)->where('year', $now->year)->where('quarter', $quarter)
                 ->sortByDesc(fn($s) => $s->sent_at?->timestamp ?? 0)->first();
+            $due = $now->copy()->setDay(self::dayFor($program))->endOfDay();
+            $daysLeft = (int) $now->copy()->startOfDay()->diffInDays($due->copy()->startOfDay(), false);
             $returned = $sub && $sub->stage === 'returned';
             $thisMonth = $sub && $sub->sent_at && $sub->sent_at->isSameMonth($now) && !$returned;
             $state = match (true) {
                 $thisMonth            => 'submitted',
-                $now->day > self::DAY => 'overdue',
+                $now->day > self::dayFor($program) => 'overdue',
                 $daysLeft <= 3        => 'soon',
                 default               => 'ok',
             };
             $offices[$program] = ['office' => $short, 'name' => self::OFFICE_NAMES[$program], 'submission' => $sub,
-                                  'state' => $state, 'returned' => $returned, 'this_month' => $thisMonth];
+                                  'state' => $state, 'returned' => $returned, 'this_month' => $thisMonth,
+                                  'due' => $due, 'days_left' => $daysLeft, 'day_label' => self::dayLabel($program)];
         }
-        return ['now' => $now, 'quarter' => $quarter, 'year' => (int) $now->year, 'due' => $due,
-                'days_left' => $daysLeft, 'offices' => $offices];
+        return ['now' => $now, 'quarter' => $quarter, 'year' => (int) $now->year, 'offices' => $offices];
     }
 
     /** Consolidated (institutional) report status per quarter, keyed "YYYY-Q". */
@@ -230,7 +241,7 @@ class FmMonitor
         [$what, $verb] = array_pad(explode('.', $action, 2), 2, '');
         $what = ['kpi' => 'KPI', 'subactivity' => 'Sub-activity', 'activity' => 'Activity', 'targets' => 'Targets',
                  'target' => 'Target', 'template' => 'Template', 'report' => 'Consolidated report', 'field' => 'Report field',
-                 'fields' => 'Report fields', 'budget' => 'Budget', 'goal' => 'Goal', 'corrective' => 'Corrective action'][$what] ?? ucfirst(str_replace('_', ' ', $what));
+                 'fields' => 'Report fields', 'budget' => 'Budget', 'goal' => 'Goal', 'corrective' => 'Corrective action', 'admin' => 'Admin account'][$what] ?? ucfirst(str_replace('_', ' ', $what));
         return trim($what . ' ' . str_replace('_', ' ', $verb));
     }
 

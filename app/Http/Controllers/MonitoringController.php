@@ -209,6 +209,9 @@ class MonitoringController extends Controller
                          's.program', 's.quarter', 's.year', 'u.name as user_name'];
                 if (\Illuminate\Support\Facades\Schema::connection(FmMonitor::CONN)->hasColumn('ebar_attachments', 'category')) {
                     array_push($cols, 'a.category', 'a.indicator_code', 'a.report_reference', 'a.description');
+                    if (FmMonitor::has('ebar_entries')) {
+                        $cols[] = $db->raw('(SELECT MAX(e.indicator_name) FROM ebar_entries e WHERE e.submission_id = a.submission_id AND e.indicator_code = a.indicator_code) as activity_name');
+                    }
                 }
                 $evidence = $db->table('ebar_attachments as a')
                     ->leftJoin('ebar_submissions as s', 's.id', '=', 'a.submission_id')

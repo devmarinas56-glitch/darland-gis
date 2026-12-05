@@ -27,7 +27,7 @@
     <div class="an-card"><div class="an-icon" style="background:#e3eeff;color:#1565c0"><i class="fas fa-file-alt"></i></div>
         <div class="an-val">{{ number_format($totals['reports']) }}</div><div class="an-lbl">E-BAR reports</div><div class="an-sub">All offices, all periods</div></div>
     <div class="an-card"><div class="an-icon" style="background:#e8f5e9;color:#2e7d32"><i class="fas fa-clock"></i></div>
-        <div class="an-val">{{ $totals['on_time_rate'] === null ? '—' : $totals['on_time_rate'] . '%' }}</div><div class="an-lbl">Submitted on time</div><div class="an-sub">By the {{ \App\Support\FmMonitor::DAY }}th deadline</div></div>
+        <div class="an-val">{{ $totals['on_time_rate'] === null ? '—' : $totals['on_time_rate'] . '%' }}</div><div class="an-lbl">Submitted on time</div><div class="an-sub">By each office's monthly deadline</div></div>
     <div class="an-card"><div class="an-icon" style="background:#f3e5f5;color:#6a1b9a"><i class="fas fa-hourglass-half"></i></div>
         <div class="an-val">{{ $totals['review_days'] === null ? '—' : $totals['review_days'] }}</div><div class="an-lbl">Avg. days to register or return</div><div class="an-sub">Planning Office turnaround</div></div>
     <div class="an-card"><div class="an-icon" style="background:#ffebee;color:#c62828"><i class="fas fa-undo"></i></div>

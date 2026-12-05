@@ -200,11 +200,14 @@
             <a href="{{ route('monitoring.land-report') }}" class="nav-item {{ ($active??'')==='land-report' ? 'active' : '' }}"><i class="fas fa-file-alt"></i> Generate Land Report</a>
             <a href="{{ route('monitoring.analytics') }}"   class="nav-item {{ ($active??'')==='analytics'   ? 'active' : '' }}"><i class="fas fa-chart-line"></i> Analytics</a>
         </div>
+        <!-- Both systems -->
+        <div class="sb-section-label" style="margin-top:6px">Management</div>
+        <a href="{{ route('monitoring.admins') }}" class="nav-item {{ ($active??'')==='admins' ? 'active' : '' }}"><i class="fas fa-user-shield"></i> Admin Accounts</a>
     </div>
 
     <div class="sb-footer">
         <div class="view-only-label">View-Only Access</div>
-        <div class="view-only-desc">For two authorised DAR Heads.<br>No file modifications allowed.</div>
+        <div class="view-only-desc">For authorised DAR Heads.<br>Records are view only; only admin accounts can be managed here.</div>
         <a href="{{ route('monitoring.logout') }}" class="logout-btn"><i class="fas fa-sign-out-alt"></i> Log Out</a>
     </div>
 </aside>

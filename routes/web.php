@@ -132,6 +132,10 @@ Route::middleware(['auth'])->prefix('monitoring')->name('monitoring.')->group(fu
     Route::get('/fm-documents',     [\App\Http\Controllers\MonitoringController::class, 'fmDocuments'])->name('fm-documents');
     Route::get('/fm-activity',      [\App\Http\Controllers\MonitoringController::class, 'fmActivity'])->name('fm-activity');
     Route::get('/fm-reports',       [\App\Http\Controllers\MonitoringController::class, 'fmReports'])->name('fm-reports');
+    // Admin accounts of both systems (monitoring adds or removes them)
+    Route::get('/admins',                   [\App\Http\Controllers\MonitoringAdminController::class, 'index'])->name('admins');
+    Route::post('/admins',                  [\App\Http\Controllers\MonitoringAdminController::class, 'store'])->name('admins.store');
+    Route::delete('/admins/{system}/{id}',  [\App\Http\Controllers\MonitoringAdminController::class, 'destroy'])->whereIn('system', ['gis', 'fm'])->whereNumber('id')->name('admins.destroy');
     Route::get('/fm-analytics',     [\App\Http\Controllers\MonitoringController::class, 'fmAnalytics'])->name('fm-analytics');
     Route::get('/fm-system',        [\App\Http\Controllers\MonitoringController::class, 'fmSystem'])->name('fm-system');
 });

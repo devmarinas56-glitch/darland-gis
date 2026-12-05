@@ -49,7 +49,7 @@
 </div>
 
 <div class="card">
-    <div class="card-hdr"><div class="card-hdr-title"><i class="fas fa-building" style="color:#1a3d1a;margin-right:7px"></i>Office Submission Compliance — {{ $year }}</div><div class="card-hdr-sub">Deadline: the {{ \App\Support\FmMonitor::DAY }}th of the month (or the quarter's last {{ \App\Support\FmMonitor::DAY }}th for reports sent after the quarter ended).</div></div>
+    <div class="card-hdr"><div class="card-hdr-title"><i class="fas fa-building" style="color:#1a3d1a;margin-right:7px"></i>Office Submission Compliance — {{ $year }}</div><div class="card-hdr-sub">Monthly deadline: LTSP the 10th, AJDP the 12th, ARBDSP the 25th (for a report sent after its quarter ended, that day in the quarter's last month).</div></div>
     <div style="overflow-x:auto">
     <table class="mon-table">
         <thead><tr><th>Office</th><th style="text-align:center">Reports</th><th style="text-align:center">On Time</th><th style="text-align:center">Late</th><th style="text-align:center">Avg. Days Late</th><th style="text-align:center">Times Returned</th><th style="text-align:center">Registered</th><th style="text-align:center">Evidence</th><th style="text-align:center">KPIs / Targets Set</th><th style="min-width:140px">On-time Rate</th></tr></thead>
